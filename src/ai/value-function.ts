@@ -11,6 +11,7 @@ import type { BattleContext } from './battle-agent.js';
 import { extractFeatures } from './features.js';
 import type { FeatureVector } from './features.js';
 import { assertTreeSchema, DECLARED_FEATURE_DEFAULTS, LEGACY_FEATURE_COMPUTERS, FEATURE_SCHEMA_HASH } from './feature-schema.js';
+import type { PlayerDamageAggregate } from './player-damage.js';
 
 export type TreeNode = { f: number; t: number; l: number; r: number } | { v: number };
 
@@ -56,8 +57,8 @@ export function makeVectorEvaluator(model: TreeModel, source: string): (features
 // 木に入力するベクトル。77列の抽出に、木が参照する旧列（context から計算）を足す。
 // ここを飛ばすと旧 V は「天候を常に0と見る」専門家になり、天候下で手を誤る
 // （run4/run5 の maximin がその状態だった）。
-export function valueInputs(context: BattleContext): FeatureVector {
-  const features = extractFeatures(context);
+export function valueInputs(context: BattleContext, estAggregate: PlayerDamageAggregate = 'best'): FeatureVector {
+  const features = extractFeatures(context, estAggregate);
   for (const [name, compute] of Object.entries(LEGACY_FEATURE_COMPUTERS)) {
     if (!(name in features)) features[name] = compute(context);
   }
@@ -65,7 +66,7 @@ export function valueInputs(context: BattleContext): FeatureVector {
 }
 
 // 木の JSON から、局面 → 勝率 の関数を作る（ValueSearchBattleAgent の evaluate に渡す形）。
-export function makeValueEvaluator(model: TreeModel, source: string): (context: BattleContext) => number {
+export function makeValueEvaluator(model: TreeModel, source: string, estAggregate: PlayerDamageAggregate = 'best'): (context: BattleContext) => number {
   const vector = makeVectorEvaluator(model, source);
-  return (context) => vector(valueInputs(context));
+  return (context) => vector(valueInputs(context, estAggregate));
 }

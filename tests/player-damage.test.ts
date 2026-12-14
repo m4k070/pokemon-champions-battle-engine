@@ -56,3 +56,17 @@ test('変化技しか見せていない相手にも、仮の技で受けるダ�
   expect(session.getContext(0).opponent.moves.map((move) => move.name)).toEqual(['はねる']);
   expect(playerDamage(session.getContext(0), new Map()).in.fraction).toBeGreaterThan(0);
 });
+
+test('mean 集計では候補の平均を取り、最悪値以下になる（既定の best は従来どおり）', async () => {
+  const { session } = await start();
+  const context = session.getContext(0);
+  const best = playerDamage(context, new Map(), 'best');
+  const mean = playerDamage(context, new Map(), 'mean');
+  const fallback = playerDamage(context, new Map());
+  expect(fallback.out.fraction).toBe(best.out.fraction);
+  expect(fallback.in.fraction).toBe(best.in.fraction);
+  expect(mean.out.fraction).toBeLessThanOrEqual(best.out.fraction);
+  expect(mean.in.fraction).toBeLessThanOrEqual(best.in.fraction);
+  expect(mean.out.fraction).toBeGreaterThan(0);
+  expect(mean.in.fraction).toBeGreaterThan(0);
+});

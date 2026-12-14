@@ -28,6 +28,10 @@ export interface PlayerDamageView {
   inCalibrated: boolean;
 }
 
+// est_* の集計方法。'best' は候補の中で一番痛い技（従来どおり）、'mean' は候補の平均。
+// 既定は 'best'。平均値版は比較実験でだけ使う（lab の collect / value-ab が明示する）。
+export type PlayerDamageAggregate = 'best' | 'mean';
+
 const SCALABLE: StatStageKey[] = ['ATK', 'DEF', 'SPATK', 'SPDEF', 'SPEED'];
 const NONE: DamageEstimate = { fraction: 0, koChance: 0, effectiveness: 0 };
 const RATIO_MIN = 0.5;
@@ -88,6 +92,20 @@ function best(estimates: DamageEstimate[]): DamageEstimate {
   };
 }
 
+function mean(estimates: DamageEstimate[]): DamageEstimate {
+  if (estimates.length === 0) return NONE;
+  const n = estimates.length;
+  return {
+    fraction: estimates.reduce((sum, estimate) => sum + estimate.fraction, 0) / n,
+    koChance: estimates.reduce((sum, estimate) => sum + estimate.koChance, 0) / n,
+    effectiveness: estimates.reduce((sum, estimate) => sum + estimate.effectiveness, 0) / n,
+  };
+}
+
+function aggregate(estimates: DamageEstimate[], mode: PlayerDamageAggregate): DamageEstimate {
+  return mode === 'mean' ? mean(estimates) : best(estimates);
+}
+
 // まだ見えていない特性・持ち物は、信念の候補セットで一番多いものを入れる（経験者の見当。ロトムのふゆう等）。
 function withLikelyHidden(pokemon: Pokemon, belief: Belief): Pokemon {
   const sets = compatibleSets(pokemon, belief);
@@ -103,7 +121,7 @@ function withLikelyHidden(pokemon: Pokemon, belief: Belief): Pokemon {
   return copy;
 }
 
-export function playerDamage(context: BattleContext, belief: Belief = defaultBelief()): PlayerDamageView {
+export function playerDamage(context: BattleContext, belief: Belief = defaultBelief(), aggregateMode: PlayerDamageAggregate = 'best'): PlayerDamageView {
   const self = context.self;
   const opponent = withLikelyHidden(context.opponent, belief);
   const side = context.side ?? 0;
@@ -130,8 +148,8 @@ export function playerDamage(context: BattleContext, belief: Belief = defaultBel
     },
   });
   const outEnvironment = damageEnvironment(context, true);
-  const out = best(self.moves.filter((move) => move.category !== 'status' && move.pp > 0)
-    .map((move) => estimateDamage(self, defender, move, outEnvironment)));
+  const out = aggregate(self.moves.filter((move) => move.category !== 'status' && move.pp > 0)
+    .map((move) => estimateDamage(self, defender, move, outEnvironment)), aggregateMode);
 
   // 相手 → 自分: 相手の火力の倍率。相手の場のポケモンがこちらのどれかに当てた観察を使う（見ているのは相手の火力）。
   const inRatios = { physical: [] as number[], special: [] as number[] };
@@ -159,8 +177,8 @@ export function playerDamage(context: BattleContext, belief: Belief = defaultBel
   const hasAttack = [...candidates.values()].some((move) => move.category !== 'status');
   if (!hasAttack && opponent.moves.length < 4) candidates.set('（仮の技）', placeholderMove(opponent));
   const inEnvironment = damageEnvironment(context, false);
-  const incoming = best([...candidates.values()].filter((move) => move.category !== 'status')
-    .map((move) => estimateDamage(attacker, self, { ...move, pp: Math.max(1, move.pp) }, inEnvironment)));
+  const incoming = aggregate([...candidates.values()].filter((move) => move.category !== 'status')
+    .map((move) => estimateDamage(attacker, self, { ...move, pp: Math.max(1, move.pp) }, inEnvironment)), aggregateMode);
 
   return {
     out,

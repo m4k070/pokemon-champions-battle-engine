@@ -3,6 +3,7 @@ import type { BattleContext } from './battle-agent.js';
 import { damageRatio, typeMultiplier } from './heuristic-battle-agent.js';
 import { ABILITY_CLASSES, abilityClassFlags } from './ability-classes.js';
 import { playerDamage } from './player-damage.js';
+import type { PlayerDamageAggregate } from './player-damage.js';
 
 // 状態の特徴量。学習用（自己対戦ログ → 勝敗）に使う数値だけを返す。
 // 構築IDや種族名は入れない（構築への過学習を避ける）。すべて「自分から見た値」で、
@@ -214,7 +215,7 @@ function weatherFlags(context: BattleContext): { rain: number; sun: number; sand
   };
 }
 
-export function extractFeatures(context: BattleContext): FeatureVector {
+export function extractFeatures(context: BattleContext, estAggregate: PlayerDamageAggregate = 'best'): FeatureVector {
   const { self, opponent } = context;
   const outgoing = bestOutgoing(self, opponent, context);
   const incoming = bestIncoming(opponent, self, context);
@@ -325,7 +326,7 @@ export function extractFeatures(context: BattleContext): FeatureVector {
   // --- プレイヤーの視点でのダメージの見積もり（2026-10-27。player-damage.ts） ---
   // est_*: エンジンと同じ計算の期待ダメージ（最大 HP に対する割合）と KO 率。相手の能力値は見えている値（見積もり）を使い、
   // 前に当てた（受けた）ときの減り方で補正する。obs_* はその補正があったか。eff_* は相性の区分（4・2・1・0.5・0.25・0）。
-  const view = playerDamage(context, context.belief);
+  const view = playerDamage(context, context.belief, estAggregate);
   features.est_out = view.out.fraction;
   features.est_out_ko = view.out.koChance;
   features.est_in = view.in.fraction;

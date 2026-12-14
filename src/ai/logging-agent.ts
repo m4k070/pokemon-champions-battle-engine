@@ -2,6 +2,7 @@ import type { Pokemon } from '../pokemon.js';
 import type { BattleAgent, BattleContext, AgentDecision } from './battle-agent.js';
 import { extractFeatures } from './features.js';
 import type { FeatureVector } from './features.js';
+import type { PlayerDamageAggregate } from './player-damage.js';
 
 // 意思決定ログ。方策には影響せず、状態特徴量・選択した行動を記録するだけ。
 // 「情報集合版」は方策が見ている通りの状態、「真の状態版」は相手の伏せ情報を埋めた状態。
@@ -22,6 +23,7 @@ export class LoggingBattleAgent implements BattleAgent {
     private readonly inner: BattleAgent,
     private readonly truth: Pokemon[],
     private readonly side: 0 | 1,
+    private readonly estAggregate: PlayerDamageAggregate = 'best',
   ) {}
 
   async selectLead(team: Pokemon[]): Promise<Pokemon> {
@@ -45,8 +47,8 @@ export class LoggingBattleAgent implements BattleAgent {
       moveName:
         decision.action.type === 'move' ? (context.self.moves[decision.action.moveIndex]?.name ?? null) : null,
       hasSubstitute: context.self.substituteHP > 0,
-      featuresInfo: extractFeatures(context),
-      featuresTrue: extractFeatures(trueWorld),
+      featuresInfo: extractFeatures(context, this.estAggregate),
+      featuresTrue: extractFeatures(trueWorld, this.estAggregate),
     });
     return decision;
   }
