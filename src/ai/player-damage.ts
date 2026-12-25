@@ -83,9 +83,9 @@ function cloneWith(pokemon: Pokemon, change: { stages?: Partial<Record<StatStage
 
 // 観察から、分類（物理・特殊）ごとの倍率を幾何平均で出す。
 function calibrate(ratios: { physical: number[]; special: number[] }): { physical: number | null; special: number | null } {
-  const mean = (xs: number[]) =>
+  const geometricMean = (xs: number[]) =>
     xs.length === 0 ? null : Math.min(RATIO_MAX, Math.max(RATIO_MIN, Math.exp(xs.reduce((sum, x) => sum + Math.log(x), 0) / xs.length)));
-  return { physical: mean(ratios.physical), special: mean(ratios.special) };
+  return { physical: geometricMean(ratios.physical), special: geometricMean(ratios.special) };
 }
 
 function best(estimates: DamageEstimate[]): DamageEstimate {
