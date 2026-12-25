@@ -21,7 +21,7 @@ describe('createStatusState: 状態ごとに必要な値だけを持たせる', 
     expect(state.kind).toBe('sleep');
     if (state.kind !== 'sleep') throw new Error('unreachable');
     expect(state.turnsLeft).toBeGreaterThanOrEqual(1);
-    expect(state.turnsLeft).toBeLessThanOrEqual(3);
+    expect(state.turnsLeft).toBeLessThanOrEqual(2);
   });
 
   test('猛毒は経過ターン0から始まる', () => {
@@ -103,12 +103,14 @@ describe('Pokemon の状態異常', () => {
     expect(pokemon.statusState).toEqual({ kind: 'poison' });
   });
 
-  test('consumeSleepTurn は残りターンを減らし、0で目を覚ます', () => {
+  test('spendSleepAction は残りの回数を減らし、使い切った次の行動で目を覚ます', () => {
     const pokemon = makePokemon();
     pokemon.statusState = { kind: 'sleep', turnsLeft: 2 };
 
-    expect(pokemon.consumeSleepTurn()).toBe(1);
-    expect(pokemon.consumeSleepTurn()).toBe(0);
+    expect(pokemon.spendSleepAction()).toBe(true);
+    expect(pokemon.spendSleepAction()).toBe(true);
+    expect(pokemon.status).toBe('sleep');
+    expect(pokemon.spendSleepAction()).toBe(false);
     expect(pokemon.status).toBeNull();
   });
 

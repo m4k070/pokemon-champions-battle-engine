@@ -74,6 +74,7 @@ export interface FieldSnapshot {
   toxicSpikes: SideHazards;
   auroraVeil: SideHazards;
   wish: SideHazards;
+  wishHeal?: SideHazards;
   reflect: SideHazards;
   lightScreen: SideHazards;
   tailwind: SideHazards;
@@ -287,6 +288,7 @@ function snapshotField(field: BattleField): FieldSnapshot {
     toxicSpikes: { ...field.toxicSpikes },
     auroraVeil: { ...field.auroraVeil },
     wish: { ...field.wish },
+    wishHeal: { ...field.wishHeal },
     reflect: { ...field.reflect },
     lightScreen: { ...field.lightScreen },
     tailwind: { ...field.tailwind },
@@ -303,6 +305,7 @@ function restoreField(field: BattleField, snapshot: FieldSnapshot): void {
   field.toxicSpikes = { ...snapshot.toxicSpikes };
   field.auroraVeil = { ...snapshot.auroraVeil };
   field.wish = { ...snapshot.wish };
+  field.wishHeal = { ...(snapshot.wishHeal ?? { playerA: 0, playerB: 0 }) };
   field.reflect = { ...snapshot.reflect };
   field.lightScreen = { ...snapshot.lightScreen };
   field.tailwind = { ...snapshot.tailwind };

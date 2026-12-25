@@ -27,11 +27,28 @@ export interface MoveLogEntry {
 // 猛毒(どくどく)のダメージ増加は本編仕様に合わせて15ターン目で頭打ちにする。
 const TOXIC_MAX_COUNTER = 15;
 
-// アンコール: 相手の直前の技を固定するターン数（本編仕様）。
+// アンコール・ちょうはつが封じる行動の回数。相手がまだ動いていないターンに当てるとそのターンを含めて3ターン、
+// 先に動いた相手に当てると次のターンから3ターン続く。
+// 出典: op.gg/pokemon-champions/moves（技の説明文「3ターン」）。動いた後に当てたときの数え方は本編仕様。
 const ENCORE_TURNS = 3;
-// ちょうはつの持続。ターン終了時に1減るので、相手がまだ動いていないターンに当てると、そのターンを含めて3回の行動を封じる。
-// 本編は相手が先に動いた後に当てると4ターンになるが、そこは区別していない。
 const TAUNT_TURNS = 3;
+
+// まひで動けない確率。本編の 25% から変わっている。
+// 出典: serebii.net/pokemonchampions/statusconditions.shtml、pokemon-zone.com/champions/status、gamewith.jp/pokemon-champions/546478。
+const PARALYSIS_IMMOBILE_CHANCE = 0.125;
+
+// こおり。技を出そうとするたびに 25% で解け、3回目には必ず解ける（本編は 20% で上限なし）。出典はまひと同じ。
+const FREEZE_THAW_CHANCE = 0.25;
+const FREEZE_MAX_FAILED_ACTIONS = 2;
+// 使うと自分のこおりが解ける技と、当てると相手のこおりが解ける、ほのおタイプ以外の技。
+// 出典: serebii.net/pokemonchampions/moves.shtml（フレアドライブ）、vandal.elespanol.com の技一覧（ねっとう）。
+const THAWS_USER_MOVE_NAMES = new Set(['フレアドライブ', 'ねっとう', 'flare-blitz', 'scald']);
+const THAWS_TARGET_MOVE_NAMES = new Set(['ねっとう', 'scald']);
+
+// まもるを連続で使ったとき、成功率は1回ごとに 1/3 になる（7回目からは下がらない）。
+// 出典: serebii.net/attackdex-champions/protect.shtml、gamewith.jp/pokemon-champions/554457。
+const PROTECT_STREAK_DIVISOR = 3;
+const PROTECT_STREAK_MAX = 6;
 
 // ターン終了時の割合ダメージの分母（やけどは最大HPの1/16、どくは1/8）。
 // 猛毒は経過ターン数 n に対して maxHP * n / 16。
@@ -103,7 +120,10 @@ function isTerrainEffect(effect: FieldEffect | null | undefined): effect is NonN
   return effect != null && effect in TERRAIN_NAMES;
 }
 
-// 天候を延ばすいわ（本編仕様。持っていると5ターン→8ターン）。
+// 天候・フィールドの継続ターン数と、延ばす持ち物を持っているときのターン数。技でも特性でも同じ。
+// 出典: serebii.net/pokemonchampions/items.shtml（しめったいわ・グランドコート等「lasts 8 turns」）。
+const FIELD_TURNS = 5;
+const EXTENDED_FIELD_TURNS = 8;
 const WEATHER_ROCK_ITEMS: Record<WeatherType, string> = {
   sun: 'heat-rock',
   rain: 'damp-rock',
@@ -140,15 +160,18 @@ const MULTI_HIT_TABLE: { hits: number; weight: number }[] = [
   { hits: 5, weight: 0.125 },
 ];
 
-// 変化技による状態異常付与を無効化するタイプ。
-// 該当タイプを1つでも持つ相手には状態異常が入らない。
+// その状態異常にならないタイプ。変化技でも追加効果でも、該当タイプを1つでも持つ相手には入らない。
 // じめんタイプはでんじはを無効化するが、まひそのものは通るため paralysis には含めない。
+// 出典: pokemon-zone.com/champions/status、gamewith.jp/pokemon-champions/546478。
 const STATUS_IMMUNE_TYPES: Partial<Record<StatusCondition, TypeName[]>> = {
   paralysis: ['electric'],
   burn: ['fire'],
-  sleep: ['grass'],
-  poison: ['steel'],
+  freeze: ['ice'],
+  poison: ['poison', 'steel'],
+  'badly-poisoned': ['poison', 'steel'],
 };
+// 眠らせる変化技が効かないタイプ（粉・胞子の技がくさタイプに効かないことの近似。ねむりそのものは通る）。
+const SLEEP_MOVE_IMMUNE_TYPES: TypeName[] = ['grass'];
 
 export interface BattleEngineOptions {
   // 乱数の供給源。省略時はシステム乱数（再現不可。従来の挙動）。
@@ -276,6 +299,11 @@ export class BattleEngine {
     return this.field.terrain === 'electric-terrain' && status === 'sleep';
   }
 
+  // タイプによる状態異常の無効化。
+  typeBlocksStatus(target: Pokemon, status: StatusCondition): boolean {
+    return (STATUS_IMMUNE_TYPES[status] ?? []).some((type) => target.types.includes(type));
+  }
+
   // 特性による状態異常の無効化（ふみん・じゅうなん・ねつこうかん・フラワーヴェール）。
   blocksStatusByAbility(target: Pokemon, status: StatusCondition): boolean {
     if (this.flowerVeilProtects(target)) return true;
@@ -297,8 +325,18 @@ export class BattleEngine {
     }
   }
 
-  // こぼれダネ等が地形を展開する。
-  setTerrainFromAbility(terrain: NonNullable<TerrainType>, turns = 5): void {
+  // その天候を pokemon が（技・特性で）始めたときのターン数。対応するいわを持っていれば8ターン。
+  weatherTurnsFor(pokemon: Pokemon, weather: WeatherType): number {
+    return pokemon.item === WEATHER_ROCK_ITEMS[weather] ? EXTENDED_FIELD_TURNS : FIELD_TURNS;
+  }
+
+  // フィールドを pokemon が（技・特性で）展開したときのターン数。グランドコートを持っていれば8ターン。
+  terrainTurnsFor(pokemon: Pokemon): number {
+    return pokemon.item === 'terrain-extender' ? EXTENDED_FIELD_TURNS : FIELD_TURNS;
+  }
+
+  // サイコメイカー・こぼれダネ等が地形を展開する。
+  setTerrainFromAbility(terrain: NonNullable<TerrainType>, turns: number): void {
     this.field.terrain = terrain;
     this.field.terrainTurnsLeft = turns;
   }
@@ -743,16 +781,23 @@ export class BattleEngine {
       return { outcome: 'failed', reason: 'no-pp' };
     }
 
-    // 状態異常による行動阻害（カウンター減算は applyStatusEffects で行う）
-    if (attacker.statusState.kind === 'sleep' && attacker.statusState.turnsLeft > 0) {
-      this.log.push(`${attacker.name}は眠っている`);
-      return { outcome: 'failed', reason: 'asleep' };
+    // 状態異常による行動阻害。ねむり・こおりは、動こうとした回数で数える（交代したターンや控えにいる間は進まない）。
+    if (attacker.statusState.kind === 'sleep') {
+      if (attacker.spendSleepAction()) {
+        this.log.push(`${attacker.name}は眠っている`);
+        return { outcome: 'failed', reason: 'asleep' };
+      }
+      this.log.push(`${attacker.name}は眠りから覚めた`);
     }
-    if (attacker.status === 'freeze') {
-      if (this.rng.next() < 0.2) {
+    if (attacker.statusState.kind === 'freeze') {
+      const thaws = THAWS_USER_MOVE_NAMES.has(move.name)
+        || attacker.statusState.failedActions >= FREEZE_MAX_FAILED_ACTIONS
+        || this.rng.next() < FREEZE_THAW_CHANCE;
+      if (thaws) {
         attacker.removeStatus();
         this.log.push(`${attacker.name}はこおりがとけた！`);
       } else {
+        attacker.countFrozenAction();
         this.log.push(`${attacker.name}はこごえて動けない`);
         return { outcome: 'failed', reason: 'frozen' };
       }
@@ -765,7 +810,7 @@ export class BattleEngine {
       return { outcome: 'failed', reason: 'confused' };
     }
     if (attacker.status === 'paralysis') {
-      if (this.rng.next() < 0.25) {
+      if (this.rng.next() < PARALYSIS_IMMOBILE_CHANCE) {
         this.log.push(`${attacker.name}はまひして動けない`);
         return { outcome: 'failed', reason: 'paralyzed' };
       }
@@ -1083,7 +1128,7 @@ export class BattleEngine {
         this.log.push('しかし うまくきまらなかった');
         return noEffect('no-applicable-effect');
       }
-      const turns = attacker.item === 'terrain-extender' ? 8 : 5;
+      const turns = this.terrainTurnsFor(attacker);
       const terrainName = TERRAIN_NAMES[terrain];
       this.field.terrain = terrain;
       this.field.terrainTurnsLeft = turns;
@@ -1142,11 +1187,13 @@ export class BattleEngine {
       return effectApplied();
     }
 
-    // ねがいごと: 次のターンの終了時に、その側の場に出ているポケモンを最大HPの半分回復する（本編仕様）。
+    // ねがいごと: 次のターンの終了時に、その側の場に出ているポケモンを、使った側の最大HPの半分だけ回復する。
+    // 出典: gamerch.com/pokemonchampions/980393。
     if (move.wishes) {
       const side = this.getSide(attacker);
       if (side !== null) {
         this.field.wish[this.sideKey(side)] = 2;
+        this.field.wishHeal[this.sideKey(side)] = Math.floor(attacker.maxHP / 2);
         this.log.push(`${attacker.name}は願い事をした`);
       }
       return effectApplied();
@@ -1156,7 +1203,7 @@ export class BattleEngine {
     // 対応する天候のいわを持っていれば8ターン（本編仕様。さむいギャグ等の技でも同じ）。
     if (move.weather) {
       this.weather = move.weather;
-      this.weatherTurnsLeft = attacker.item === WEATHER_ROCK_ITEMS[move.weather] ? 8 : 5;
+      this.weatherTurnsLeft = this.weatherTurnsFor(attacker, move.weather);
       const weatherName = { rain: 'あめ', sun: 'にほんばれ', sand: 'すなあらし', snow: 'ゆき' }[move.weather];
       this.log.push(`${attacker.name}は${weatherName}を呼び出した`);
       return effectApplied();
@@ -1215,9 +1262,9 @@ export class BattleEngine {
       return effectApplied();
     }
 
-    // まもる: そのターン相手の技を防ぐ。連続で使うと成功率が半減していく（本編仕様）。
+    // まもる: そのターン相手の技を防ぐ。連続で使うと成功率が1回ごとに1/3になる。
     if (move.protects) {
-      const successChance = 1 / Math.pow(2, attacker.protectStreak);
+      const successChance = 1 / Math.pow(PROTECT_STREAK_DIVISOR, Math.min(attacker.protectStreak, PROTECT_STREAK_MAX));
       if (this.rng.next() >= successChance) {
         attacker.resetProtect();
         this.log.push('しかし うまくきまらなかった');
@@ -1229,7 +1276,7 @@ export class BattleEngine {
       return effectApplied();
     }
 
-    // ねむる: HPを全回復して2ターンのねむり状態になる（本編仕様）。
+    // ねむる: HPを全回復し、次の2回の行動の間ねむる（3回目の行動で目を覚ます）。
     // 既に状態異常があるとき、HPが満タンのときは失敗する。
     if (move.rests) {
       if (attacker.statusState.kind !== 'none') {
@@ -1241,7 +1288,7 @@ export class BattleEngine {
         return noEffect('full-hp');
       }
       attacker.heal(attacker.maxHP);
-      attacker.applySleep(2); // 本編のねむるは2ターン
+      attacker.applySleep(2);
       this.log.push(`${attacker.name}は眠ってしまった`);
       return effectApplied();
     }
@@ -1297,7 +1344,7 @@ export class BattleEngine {
         this.log.push('しかし うまくきまらなかった');
         return noEffect('no-applicable-effect');
       }
-      defender.applyEncore(lastIndex, this.turn + ENCORE_TURNS);
+      defender.applyEncore(lastIndex, this.turn + ENCORE_TURNS - (this.actedThisTurn.has(defender) ? 0 : 1));
       this.log.push(`${defender.name}はアンコールで${defender.moves[lastIndex].name}を選び続ける`);
       return effectApplied();
     }
@@ -1308,7 +1355,7 @@ export class BattleEngine {
         this.log.push(`${defender.name}はすでに挑発されている`);
         return noEffect('no-applicable-effect');
       }
-      defender.applyTaunt(TAUNT_TURNS);
+      defender.applyTaunt(TAUNT_TURNS + (this.actedThisTurn.has(defender) ? 1 : 0));
       this.log.push(`${defender.name}は挑発に乗ってしまった`);
       return effectApplied();
     }
@@ -1692,7 +1739,12 @@ export class BattleEngine {
     if (defender.isFainted) {
       this.log.push(`${defender.name}は戦闘不能になった`);
     } else {
-      if (!sheerForce && move.secondaryEffect && !this.terrainBlocksStatus(defender, move.secondaryEffect.status)
+      // ほのお技やねっとうを受けると、こおりが解ける（みがわりが受けたときは解けない）。
+      if (defender.status === 'freeze' && !substituteAbsorbed && (move.type === 'fire' || THAWS_TARGET_MOVE_NAMES.has(move.name))) {
+        defender.removeStatus();
+        this.log.push(`${defender.name}はこおりがとけた！`);
+      }
+      if (!sheerForce && move.secondaryEffect && !this.typeBlocksStatus(defender, move.secondaryEffect.status) && !this.terrainBlocksStatus(defender, move.secondaryEffect.status)
           && this.rng.next() * 100 < move.secondaryEffect.chance) {
         // 特性による無効化は追加効果でも効く。
         if (this.blocksStatusByAbility(defender, move.secondaryEffect.status)) {
@@ -1812,8 +1864,8 @@ export class BattleEngine {
     status: StatusCondition,
     pivot: boolean
   ): UseMoveResult {
-    const immuneTypes = STATUS_IMMUNE_TYPES[status] ?? [];
-    const isImmuneByType = immuneTypes.some((type) => defender.types.includes(type));
+    const isImmuneByType = this.typeBlocksStatus(defender, status)
+      || (status === 'sleep' && SLEEP_MOVE_IMMUNE_TYPES.some((type) => defender.types.includes(type)));
     if (isImmuneByType) {
       this.log.push('効果がない');
       return { outcome: 'no-effect', reason: 'status-immune', pivot };
@@ -1858,27 +1910,11 @@ export class BattleEngine {
     this.specialDamageTakenThisTurn.clear();
     this.log.push(`\n===== ターン${this.turn}開始 =====`);
 
-    if (this.weatherTurnsLeft > 0) {
-      this.weatherTurnsLeft--;
-      if (this.weatherTurnsLeft === 0) {
-        this.log.push(`天候「${this.weather}」が終了しました`);
-        this.weather = null;
-      }
-    }
-
     if (this.trickRoomTurnsLeft > 0) {
       this.trickRoomTurnsLeft--;
       if (this.trickRoomTurnsLeft === 0) {
         this.log.push('トリックルームが終了しました');
         this.trickRoom = false;
-      }
-    }
-
-    if (this.field.terrainTurnsLeft > 0) {
-      this.field.terrainTurnsLeft--;
-      if (this.field.terrainTurnsLeft === 0) {
-        this.log.push('地形の効果が消えた');
-        this.field.terrain = null;
       }
     }
 
@@ -1953,9 +1989,8 @@ export class BattleEngine {
       statusWeatherTeam = [...teamA, ...teamB];
     }
 
+    this.consumeWeatherTurn();
     this.applyStatusEffects(statusWeatherTeam);
-    // ねむけ→ねむりは状態異常の処理のあとに回す。同じターンに眠って即座に
-    // 睡眠ターンを消費してしまうのを避けるため。
     this.applyDrowsySleep(statusWeatherTeam);
     this.applyLeechSeed(teamA, teamB);
     this.applyWeatherDamage(statusWeatherTeam);
@@ -1968,18 +2003,39 @@ export class BattleEngine {
       if (this.field.wish[key] !== 0) continue;
       const active = side === 0 ? this.activePokemon0 : this.activePokemon1;
       if (!active || active.isFainted) continue;
-      const heal = Math.floor(active.maxHP / 2);
+      const heal = this.field.wishHeal[key];
       active.heal(heal);
       this.log.push(`${active.name}は願い事で${heal}回復した`);
     }
 
     this.events.emit('end-turn', { team: [...teamA, ...teamB], engine: this });
+    this.consumeTerrainTurn();
     this.attackersDealtDamageThisTurn.clear();
     this.sheerForceUsersThisTurn.clear();
     this.defendersDamagedThisTurn.clear();
     this.actedThisTurn.clear();
     this.flinchedThisTurn.clear();
     this.specialDamageTakenThisTurn.clear();
+  }
+
+  // 天候・フィールドの残りターンは、ターンの終了時に減らす。ターンの開始時に減らすと、先頭のポケモンの特性が
+  // 1ターン目の開始前に張ったものだけ1ターン短くなる。
+  // 天候は終了時の処理の最初に減らす。最後のターンの終了時には止んでいて、すなあらしのダメージは無い（本編仕様）。
+  private consumeWeatherTurn(): void {
+    if (this.weatherTurnsLeft <= 0) return;
+    this.weatherTurnsLeft--;
+    if (this.weatherTurnsLeft > 0) return;
+    this.log.push(`天候「${this.weather}」が終了しました`);
+    this.weather = null;
+  }
+
+  // フィールドは終了時の処理の最後に減らす。最後のターンの終了時にもグラスフィールドの回復がある（本編仕様）。
+  private consumeTerrainTurn(): void {
+    if (this.field.terrainTurnsLeft <= 0) return;
+    this.field.terrainTurnsLeft--;
+    if (this.field.terrainTurnsLeft > 0) return;
+    this.log.push('地形の効果が消えた');
+    this.field.terrain = null;
   }
 
   // やどりぎのタネ: 吸われている側から吸っている相手（本来のオーナーではなく、
@@ -2061,8 +2117,9 @@ export class BattleEngine {
     const state = pokemon.statusState;
 
     switch (state.kind) {
-      // まひ・こおりの行動阻害は技を出す直前（useMove）で判定するため、ターン終了時は何もしない。
+      // ねむり・まひ・こおりは技を出す直前（useMove）で判定するため、ターン終了時は何もしない。
       case 'none':
+      case 'sleep':
       case 'paralysis':
       case 'freeze':
         return;
@@ -2087,16 +2144,6 @@ export class BattleEngine {
         const damage = Math.floor((pokemon.maxHP * elapsedTurns) / TOXIC_DAMAGE_DENOMINATOR);
         pokemon.takeDamage(damage, this);
         this.log.push(`${pokemon.name}は猛毒ダメージで${damage}のダメージを受けた（${elapsedTurns}ターン目）`);
-        return;
-      }
-
-      case 'sleep': {
-        const turnsLeft = pokemon.consumeSleepTurn();
-        if (turnsLeft <= 0) {
-          this.log.push(`${pokemon.name}は眠りから覚めた`);
-        } else {
-          this.log.push(`${pokemon.name}は眠り続けている（残り${turnsLeft}ターン）`);
-        }
         return;
       }
 

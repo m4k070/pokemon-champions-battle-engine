@@ -82,7 +82,7 @@ describe('まもる', () => {
     expect(guard.currentHP).toBeLessThan(guard.maxHP);
   });
 
-  test('連続で使うと成功率が半減する（2回目は失敗）', () => {
+  test('連続で使うと成功率が下がる（2回目は失敗）', () => {
     // Arrange
     const engine = new BattleEngine({ rng: fixedRandom(0.5) }); // 常に0.5を引く
     const guard = makePokemon({ name: 'Guard' });
@@ -92,7 +92,7 @@ describe('まもる', () => {
 
     // Act
     const first = engine.useMove(guard, foe, protect());   // 成功率1.0 → 0.5 < 1.0 で成功
-    const second = engine.useMove(guard, foe, protect());  // 成功率0.5 → 0.5 >= 0.5 で失敗
+    const second = engine.useMove(guard, foe, protect());  // 成功率1/3 → 0.5 >= 1/3 で失敗
 
     // Assert
     expect(first.outcome).toBe('effect-applied');

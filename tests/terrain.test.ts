@@ -83,7 +83,7 @@ describe('サイコフィールドの展開', () => {
     engine.useMove(user, target, psychicField());
 
     // Act
-    for (let i = 0; i < 5; i++) engine.startTurn();
+    for (let i = 0; i < 5; i++) { engine.startTurn(); engine.endTurn([user], [target]); }
 
     // Assert
     expect(engine.field.terrain).toBeNull();

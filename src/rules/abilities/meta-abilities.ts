@@ -211,14 +211,13 @@ export const SPICY_SPRAY: AbilityDefinition = {
   },
 };
 
-// エレキメイカー: 入場時にエレキフィールドを展開する（5ターン）。
+// エレキメイカー: 入場時にエレキフィールドを展開する（5ターン。グランドコート持ちなら8ターン）。
 // でんき技の威力1.3倍・ねむり無効はフィールドの効果なので、battle-engine 側で field.terrain を参照して実装する。
 export const ELECTRIC_SURGE: AbilityDefinition = {
   name: 'electric-surge',
   onSwitchIn: ({ pokemon, engine }) => {
     if (engine.field.terrain === 'electric-terrain') return;
-    engine.field.terrain = 'electric-terrain';
-    engine.field.terrainTurnsLeft = 5;
+    engine.setTerrainFromAbility('electric-terrain', engine.terrainTurnsFor(pokemon));
     engine.log.push(`${pokemon.name}のエレキメイカーでエレキフィールドが発動した！`);
   },
 };
@@ -263,19 +262,19 @@ export const AURA_GUARD: AbilityDefinition = {
 export const PSYCHIC_SURGE: AbilityDefinition = {
   name: 'psychic-surge',
   onSwitchIn: ({ pokemon, engine }) => {
-    const turns = pokemon.item === 'terrain-extender' ? 8 : 5;
-    engine.field.terrain = 'psychic-terrain';
-    engine.field.terrainTurnsLeft = turns;
+    engine.setTerrainFromAbility('psychic-terrain', engine.terrainTurnsFor(pokemon));
     engine.log.push(`${pokemon.name}のサイコメイカーでサイコフィールドが発動した！`);
   },
 };
 
 // きれあじ: 切る技の威力1.5倍（本編仕様。メガアブソルZの特性）。
-// 切る技は本編の一覧のうち、チャンピオンズで覚えるものを名前で持つ。
+// 切る技は、チャンピオンズで覚えるものを名前で持つ。
 const SLICING_MOVE_NAMES = new Set([
   'つばめがえし', 'エアカッター', 'エアスラッシュ', 'アクアカッター', 'クロスポイズン', 'つじぎり',
   'サイコカッター', 'リーフブレード', 'はっぱカッター', 'シェルブレード', 'せいなるつるぎ', 'ひけんちえなみ', 'ひけん・ちえなみ',
   'きりさく', 'シザークロス', 'ソーラーブレード', 'ドゲザン',
+  // チャンピオンズで切る技に加わったもの（出典: serebii.net/pokemonchampions/updatedattacks.shtml）。
+  'ブレイククロー', 'シャドークロー', 'ドラゴンクロー', 'crush-claw', 'shadow-claw', 'dragon-claw',
   'aerial-ace', 'air-cutter', 'air-slash', 'aqua-cutter', 'cross-poison', 'night-slash', 'psycho-cut',
   'leaf-blade', 'razor-leaf', 'razor-shell', 'sacred-sword', 'ceaseless-edge', 'slash', 'x-scissor',
   'solar-blade', 'kowtow-cleave',
@@ -299,8 +298,7 @@ export const WATER_BUBBLE: AbilityDefinition = {
 export const GRASSY_SURGE: AbilityDefinition = {
   name: 'grassy-surge',
   onSwitchIn: ({ pokemon, engine }) => {
-    const turns = pokemon.item === 'terrain-extender' ? 8 : 5;
-    engine.setTerrainFromAbility('grassy-terrain', turns);
+    engine.setTerrainFromAbility('grassy-terrain', engine.terrainTurnsFor(pokemon));
     engine.log.push(`${pokemon.name}のグラスメイカーでグラスフィールドが発動した！`);
   },
 };
@@ -537,7 +535,7 @@ export const SEED_SOWER: AbilityDefinition = {
   onDamaged: ({ defender, move, engine }) => {
     if (move.type !== 'grass') return;
     if (engine.field.terrain === 'grassy-terrain') return;
-    engine.setTerrainFromAbility('grassy-terrain', 5);
+    engine.setTerrainFromAbility('grassy-terrain', engine.terrainTurnsFor(defender));
     engine.log.push(`${defender.name}のこぼれダネでグラスフィールドが広がった`);
     engine.observeAbility(defender);
   },

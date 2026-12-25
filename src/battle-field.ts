@@ -25,6 +25,8 @@ export class BattleField {
   auroraVeil: SideHazards;
   // ねがいごと: 残りターン数（0 になったターンの終了時に回復する）。
   wish: SideHazards;
+  // ねがいごとの回復量（使った側の最大HPの半分）。
+  wishHeal: SideHazards;
   reflect: SideHazards;
   lightScreen: SideHazards;
   tailwind: SideHazards;
@@ -39,6 +41,7 @@ export class BattleField {
     this.toxicSpikes = { playerA: 0, playerB: 0 };
     this.auroraVeil = { playerA: 0, playerB: 0 };
     this.wish = { playerA: 0, playerB: 0 };
+    this.wishHeal = { playerA: 0, playerB: 0 };
     this.reflect = { playerA: 0, playerB: 0 };
     this.lightScreen = { playerA: 0, playerB: 0 };
     this.tailwind = { playerA: 0, playerB: 0 };
