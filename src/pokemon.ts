@@ -84,6 +84,12 @@ export interface PokémonConstructorData {
   // アンコール: 固定中の技のインデックスと、効果が切れるターン番号。交代で解除。
   encoredMoveIndex?: number | null;
   encoredUntilTurn?: number | null;
+  // こんらん: あと何回の行動で自傷の判定をするか（null ならこんらんしていない）。
+  confusionTurnsLeft?: number | null;
+  // 溜め技: 溜めている技の名前（null なら溜めていない）。
+  chargingMoveName?: string | null;
+  // きょけんとつげき: 無防備か（次に自分が行動するまで）。
+  wideOpen?: boolean;
   // フォルムチェンジ（バトルスイッチ等）。現在のフォルム名と、フォルム別種族値。
   form?: FormName;
   formStats?: Record<string, FormDefinition>;
@@ -151,6 +157,14 @@ export class Pokemon {
   encoredMoveIndex: number | null;
   // アンコール: 効果が切れるターン番号（このターンの終了までは固定が続く）。
   encoredUntilTurn: number | null;
+  // こんらん: あと何回の行動で自傷の判定をするか。0 になったら、次に行動するときに治る。null ならこんらんしていない。
+  // 状態異常（statusState）とは別枠で、同時にかかる。交代で解除。
+  confusionTurnsLeft: number | null;
+  // 溜め技（エレクトロビーム等）: 溜めている技の名前。次のターンはこの技しか出せず、交代もできない。
+  // 動けなかった・場を離れたときは溜めが失われる。
+  chargingMoveName: string | null;
+  // きょけんとつげき: 無防備か。次に自分が行動するまで、相手の技が必中になりダメージが2倍になる。交代で解除。
+  wideOpen: boolean;
   // フォルムチェンジ（バトルスイッチ等）。現在のフォルム名。formStats 未指定なら 'normal'。
   form: FormName;
   // フォルム別定義。例: ギルガルド { shield: { baseStats: {...} }, blade: { baseStats: {...} } }。未指定なら変更不可。
@@ -190,6 +204,9 @@ export class Pokemon {
     this.hasAppeared = data.hasAppeared ?? false;
     this.encoredMoveIndex = data.encoredMoveIndex ?? null;
     this.encoredUntilTurn = data.encoredUntilTurn ?? null;
+    this.confusionTurnsLeft = data.confusionTurnsLeft ?? null;
+    this.chargingMoveName = data.chargingMoveName ?? null;
+    this.wideOpen = data.wideOpen ?? false;
     this.form = data.form ?? 'normal';
     this.formStats = data.formStats ?? null;
     this.level = data.level ?? 50;
@@ -316,6 +333,9 @@ export class Pokemon {
     this.charged = false;
     this.flashFireActive = false;
     this.proteanChanged = false;
+    this.resetConfusion();
+    this.resetCharging();
+    this.wideOpen = false;
   }
 
   // 交代で場を離れると猛毒の経過ターン数はリセットされる（本編仕様）。
@@ -402,6 +422,31 @@ export class Pokemon {
     this.encoredUntilTurn = null;
   }
 
+  get isConfused(): boolean {
+    return this.confusionTurnsLeft !== null;
+  }
+
+  applyConfusion(turns: number): void {
+    this.confusionTurnsLeft = turns;
+  }
+
+  // 交代で場を離れるとこんらんは治る（本編仕様）。
+  resetConfusion(): void {
+    this.confusionTurnsLeft = null;
+  }
+
+  // 溜め技: 溜めている技のインデックス。溜めていなければ null。
+  // 名前で引くのは、先読みが相手の技構成を候補セットに差し替えることがあるため（その技が無ければ溜めていない扱い）。
+  get chargingMoveIndex(): number | null {
+    if (this.chargingMoveName === null) return null;
+    const index = this.moves.findIndex((move) => move.name === this.chargingMoveName);
+    return index < 0 ? null : index;
+  }
+
+  resetCharging(): void {
+    this.chargingMoveName = null;
+  }
+
   // ちょうはつ: 変化技を使えない状態。交代で解除。
   get isTaunted(): boolean {
     return this.tauntTurnsLeft > 0;
@@ -417,6 +462,8 @@ export class Pokemon {
   }
 
   canUseMove(moveIndex: number): boolean {
+    // 溜め技: 溜めている間は、その技しか出せない。
+    if (this.chargingMoveIndex !== null) return this.chargingMoveIndex === moveIndex;
     // ちょうはつ: 変化技は選べない。メンタルハーブが残っていれば解除して出せるので選べる。
     const move = this.moves[moveIndex];
     if (this.isTaunted && move?.category === 'status' && !(this.item === 'mental-herb' && !this.itemUsed)) {

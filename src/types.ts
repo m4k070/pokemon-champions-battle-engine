@@ -113,7 +113,13 @@ export interface CommonMoveEffects {
   selfLosesType?: TypeName | null;
   // ほえる・ドラゴンテール: 相手を控えと強制交代させる（本編仕様）。
   forcesSwitch?: boolean;
+  // おきみやげ: 技が成立したら使用者が倒れる。外れた・防がれたときは倒れない（第5世代以降）。
+  userFaints?: boolean;
 }
+
+// 天候で命中率が変わる技の、天候ごとの命中率（%）。'always' は必中。
+// ぼうふう・かみなり: { rain: 'always', sun: 50 }
+export type AccuracyInWeather = Partial<Record<WeatherType, number | 'always'>>;
 
 // ダメージ技だけが持つ効果。変化技はダメージを与えないため、
 // 多段ヒット・反動・接触判定といった概念そのものを持たない。
@@ -121,6 +127,17 @@ export interface DamageOnlyEffects {
   secondaryEffect?: SecondaryStatusEffect | null;
   // ひるみ: 先に当てたとき、相手をそのターン動けなくする確率（%）。
   flinchChance?: number;
+  // こんらん: 当てたとき、相手をこんらんさせる確率（%）。
+  confusionChance?: number;
+  // ぼうふう等: 天候による命中率の変化。載っていない天候では accuracy のまま。
+  accuracyInWeather?: AccuracyInWeather | null;
+  // エレクトロビーム等の溜め技: 使ったターンは溜めるだけで、次のターンに攻撃する。
+  // selfStatChange は攻撃後ではなく、溜めに入ったときに掛かる（エレクトロビームの特攻+1）。
+  chargesFirst?: boolean;
+  // 溜め技が溜めずにすぐ攻撃できる天候（エレクトロビームは rain）。
+  chargeSkipWeather?: WeatherType | null;
+  // きょけんとつげき: 当てた後、次に自分が行動するまで無防備になる（相手の技が必中・ダメージ2倍）。
+  leavesWideOpen?: boolean;
   // ミラーコート: そのターンに受けた特殊技のダメージの2倍を返す（本編仕様）。
   reflectsSpecialDamage?: boolean;
   // ゆきなだれ: そのターン先に相手から攻撃を受けていれば威力2倍（本編仕様）。

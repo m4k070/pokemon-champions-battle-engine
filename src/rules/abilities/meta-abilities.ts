@@ -2,6 +2,8 @@ import type { AbilityDefinition } from './types.js';
 import { isDamageMove, isPhysicalMove, isStatusMove, targetsOpponent } from '../../move.js';
 import type { MoveData } from '../../types.js';
 import type { AbilityName } from '../../ability-names.js';
+import type { BattleEngine } from '../../battle-engine.js';
+import type { Pokemon } from '../../pokemon.js';
 
 // ============================================================
 // 上位構築（pokesol.app M-4 トップ5）で使われる特性の実装。
@@ -226,17 +228,20 @@ export const ELECTRIC_SURGE: AbilityDefinition = {
 // 1/8でHPが0になればそのままひんしになる（本編仕様。Bulbapedia "Disguise" を 2026-10-19 に確認）。
 // 一度割れるとバトル中は元に戻らない（交代しても復活しない）。
 // タイプ無効の技では発動しない（battle-engine 側が実ダメージ > 0 のときだけ onDamaged を呼ぶ）。
-// TODO: こんらんの自傷ダメージも無効化する（こんらん自体が未実装）。
-//       実装時は自傷経路からもこのフックを通すこと。
+// こんらんの自傷ダメージも同じように1回防ぐ（出典: docs/WORK_ORDER_2026-10-18.md の T8）。
+// 自傷は「攻撃者の技」ではないので onDamaged を通らず、battle-engine が breakDisguise を直接呼ぶ。
+export function breakDisguise(defender: Pokemon, damage: number, engine: BattleEngine): number {
+  if (defender.disguiseBroken) return damage;
+  defender.disguiseBroken = true;
+  engine.observeAbility(defender);
+  engine.log.push(`${defender.name}のばけのかわが身代わりになった！`);
+  // 切り捨て、最低1。端数は本編どおり切り捨てる。
+  return Math.max(1, Math.floor(defender.maxHP / 8));
+}
+
 export const DISGUISE: AbilityDefinition = {
   name: 'disguise',
-  onDamaged: ({ defender, damage, engine }) => {
-    if (defender.disguiseBroken) return damage;
-    defender.disguiseBroken = true;
-    engine.log.push(`${defender.name}のばけのかわが身代わりになった！`);
-    // 切り捨て、最低1。端数は本編どおり切り捨てる。
-    return Math.max(1, Math.floor(defender.maxHP / 8));
-  },
+  onDamaged: ({ defender, damage, engine }) => breakDisguise(defender, damage, engine),
 };
 
 // おうごんのからだ: 相手からの変化技を無効化する（ダメージ技は通る）。

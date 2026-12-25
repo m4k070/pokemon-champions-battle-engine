@@ -1,5 +1,7 @@
 import type { Pokemon } from '../pokemon.js';
+import { shallowClonePokemon } from '../pokemon.js';
 import type { MoveData, WeatherType } from '../types.js';
+import { accuracyInWeather, isDamageMove, needsChargeTurn } from '../move.js';
 import type { RandomSource } from '../rng.js';
 import { BattleEngine } from '../battle-engine.js';
 import { restorePokemon, snapshotPokemon } from '../battle-snapshot.js';
@@ -71,10 +73,12 @@ function clone(pokemon: Pokemon): Pokemon {
 }
 
 function hitChance(attacker: Pokemon, defender: Pokemon, move: MoveData, environment: DamageEnvironment): number {
-  if (move.accuracy >= 100 || move.accuracy <= 0) return 1;
+  // 命中率は当てる側から見た天候で決まる（エンジンの weatherFor と同じ）。無防備の相手には必中。
+  const accuracy = accuracyInWeather(move, attacker.ability === 'mega-sol' ? 'sun' : environment.weather);
+  if (accuracy === 'always' || accuracy >= 100 || accuracy <= 0 || defender.wideOpen) return 1;
   if (getAbilityDefinition(attacker.ability)?.name === 'no-guard' || getAbilityDefinition(defender.ability)?.name === 'no-guard') return 1;
   if (environment.weather === 'snow' && (move.name === 'ふぶき' || move.name === 'blizzard')) return 1;
-  return move.accuracy / 100;
+  return accuracy / 100;
 }
 
 // 1回撃ったときの、減った HP（実数）と倒したか・相性。
@@ -91,6 +95,7 @@ function simulate(
   if (a.status !== 'burn') a.removeStatus();
   a.encoredMoveIndex = null;
   a.encoredUntilTurn = null;
+  a.resetConfusion();
   d.protecting = false;
   d.intendsToAttackThisTurn = true; // ふいうちは「相手が攻撃するなら」の値
   const engine = new BattleEngine({ rng: new ScriptedRandom(rolls) });
@@ -110,7 +115,7 @@ function simulate(
   engine.field.reflect.playerB = environment.reflect;
   engine.field.lightScreen.playerB = environment.lightScreen;
   engine.field.auroraVeil.playerB = environment.auroraVeil;
-  const sure = { ...move, accuracy: 100, pp: Math.max(1, move.pp) };
+  const sure = { ...move, accuracy: 100, pp: Math.max(1, move.pp), ...(isDamageMove(move) ? { accuracyInWeather: null } : {}) };
   const before = d.currentHP;
   const result = engine.useMove(a, d, sure);
   const effectiveness = result.outcome === 'damaged' ? result.effectiveness : 0;
@@ -125,6 +130,7 @@ function cacheKey(attacker: Pokemon, defender: Pokemon, move: MoveData, environm
     pokemon.name, pokemon.types.join('/'), pokemon.ability, pokemon.item, pokemon.itemUsed, pokemon.status,
     Object.values(pokemon.stats).join(','), Object.values(pokemon.statStages).join(','),
     pokemon.currentHP, pokemon.maxHP, pokemon.substituteHP, pokemon.flashFireActive, pokemon.charged, pokemon.disguiseBroken, pokemon.weightKg, pokemon.form,
+    pokemon.chargingMoveName, pokemon.wideOpen,
   ].join('|');
   return [side(attacker), side(defender), move.name, move.type, move.category, move.power, move.accuracy,
     environment.weather, environment.terrain, environment.reflect > 0, environment.lightScreen > 0, environment.auroraVeil > 0, environment.faintedAllies].join('#');
@@ -132,6 +138,12 @@ function cacheKey(attacker: Pokemon, defender: Pokemon, move: MoveData, environm
 
 export function estimateDamage(attacker: Pokemon, defender: Pokemon, move: MoveData, environment: DamageEnvironment): DamageEstimate {
   if (move.category === 'status' || move.pp <= 0 || defender.isFainted || defender.maxHP === 0) return NO_DAMAGE;
+  // 溜めが要る技は、このターンには当たらない。相性だけは撃つときの値を返す（0 は「無効」の意味なので）。
+  if (attacker.chargingMoveName !== move.name && needsChargeTurn(move, attacker.ability === 'mega-sol' ? 'sun' : environment.weather)) {
+    const charged = shallowClonePokemon(attacker);
+    charged.chargingMoveName = move.name;
+    return { ...NO_DAMAGE, effectiveness: estimateDamage(charged, defender, move, environment).effectiveness };
+  }
   const key = cacheKey(attacker, defender, move, environment);
   const cached = cache.get(key);
   if (cached !== undefined) return cached;

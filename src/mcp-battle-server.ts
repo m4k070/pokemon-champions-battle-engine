@@ -111,6 +111,13 @@ const MoveInputSchema = z.object({
   wishes: z.boolean().optional(),
   forcesSwitch: z.boolean().optional(),
   terrainPulse: z.boolean().optional(),
+  // こんらんの追加効果・天候による命中率・溜め技・無防備（攻撃技）と、使用者が倒れる変化技（おきみやげ）。
+  confusionChance: z.number().min(0).max(100).optional(),
+  accuracyInWeather: z.partialRecord(z.enum(['sand', 'rain', 'sun', 'snow']), z.union([z.number().min(0).max(100), z.literal('always')])).nullable().optional(),
+  chargesFirst: z.boolean().optional(),
+  chargeSkipWeather: z.enum(['sand', 'rain', 'sun', 'snow']).nullable().optional(),
+  leavesWideOpen: z.boolean().optional(),
+  userFaints: z.boolean().optional(),
 }).refine(
   (data) => {
     if (data.multiHitPowers && data.maxHits && data.multiHitPowers.length !== data.maxHits) {
@@ -178,6 +185,7 @@ function toMoveInput(spec: z.infer<typeof MoveInputSchema>): MoveInput {
     pivot: spec.pivot,
     restoresShieldForm: spec.restoresShieldForm,
     revivesFainted: spec.revivesFainted,
+    userFaints: spec.userFaints,
   };
 
   if (spec.category === 'status') {
@@ -196,6 +204,11 @@ function toMoveInput(spec: z.infer<typeof MoveInputSchema>): MoveInput {
     contact: spec.contact,
     inflictsSpikes: spec.inflictsSpikes,
     selfLosesType: spec.selfLosesType,
+    confusionChance: spec.confusionChance,
+    accuracyInWeather: spec.accuracyInWeather,
+    chargesFirst: spec.chargesFirst,
+    chargeSkipWeather: spec.chargeSkipWeather,
+    leavesWideOpen: spec.leavesWideOpen,
   };
 }
 
@@ -245,6 +258,9 @@ function pokemonView(pokemon: Pokemon, opponentTypes?: TypeName[]) {
     statStages: { ...pokemon.statStages },
     toxicCounter: pokemon.statusState.kind === 'badly-poisoned' ? pokemon.statusState.elapsedTurns : 0,
     isSeeded: pokemon.isSeeded,
+    isConfused: pokemon.isConfused,
+    chargingMove: pokemon.chargingMoveName,
+    wideOpen: pokemon.wideOpen,
     lockedMove: pokemon.lockedMove,
     isFainted: pokemon.isFainted,
     currentHP: pokemon.currentHP,
@@ -289,6 +305,9 @@ function visiblePokemonView(pokemon: Pokemon, isOwn: boolean, isActive: boolean,
     return {
       ...base,
       status: pokemon.status,
+      isConfused: pokemon.isConfused,
+      chargingMove: pokemon.chargingMoveName,
+      wideOpen: pokemon.wideOpen,
       statStages: { ...pokemon.statStages },
     };
   }
