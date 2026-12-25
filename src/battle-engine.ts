@@ -3,10 +3,11 @@ import { TYPE_CHART } from './type-chart.js';
 import { BattleField } from './battle-field.js';
 import type { TerrainType } from './battle-field.js';
 import { getAbilityDefinition } from './rules/abilities/registry.js';
+import { breakDisguise } from './rules/abilities/meta-abilities.js';
 import { Pokemon } from './pokemon.js';
 import type { FieldEffect, MoveData, StatusCondition, StatStageKey, TypeName, WeatherType, TypeChart } from './types.js';
 import { STAT_STAGE_KEYS } from './types.js';
-import { isDamageMove, isPhysicalMove, isSpecialMove, isStatusMove, cloneDamageMove, targetsOpponent, hasOpponentStatusEffect, hasSecondaryEffect, isSecondarySelfBoost } from './move.js';
+import { isDamageMove, isPhysicalMove, isSpecialMove, isStatusMove, cloneDamageMove, targetsOpponent, hasOpponentStatusEffect, hasSecondaryEffect, isSecondarySelfBoost, accuracyInWeather, needsChargeTurn } from './move.js';
 import type { UseMoveResult, NoEffectReason } from './use-move-result.js';
 import { SYSTEM_RANDOM } from './rng.js';
 import { isMegaStone } from './rules/mega-evolution.js';
@@ -38,6 +39,18 @@ const BURN_DAMAGE_DENOMINATOR = 16;
 const POISON_DAMAGE_DENOMINATOR = 8;
 const TOXIC_DAMAGE_DENOMINATOR = 16;
 
+// こんらん。1〜4回の行動の間、1/3 の確率で自分を攻撃する（威力40・タイプなしの物理ダメージ）。
+// 出典: pokemon-zone.com/champions/status/confused（ゲーム内の説明文）、gamewith.jp/pokemon-champions/546478。
+// TODO: 出典確認（1〜4回が等確率かは、チャンピオンズの資料に無い。本編と同じ等確率にしている）
+const CONFUSION_MIN_ACTIONS = 1;
+const CONFUSION_MAX_ACTIONS = 4;
+const CONFUSION_SELF_HIT_CHANCE = 1 / 3;
+const CONFUSION_SELF_HIT_POWER = 40;
+
+// 無防備（きょけんとつげきの後）のポケモンが受けるダメージの倍率。
+// 出典: pokemon-zone.com/champions/status/wide-open（ゲーム内の説明文）。
+const WIDE_OPEN_DAMAGE_MULTIPLIER = 2;
+
 // ウェザーボールは天候下でタイプが変化する（無天候時はノーマル固定のまま）。
 const WEATHER_BALL_TYPE: Partial<Record<WeatherType, TypeName>> = {
   rain: 'water',
@@ -62,9 +75,9 @@ const WEATHER_BALL_NAMES = new Set(['ウェザーボール', 'weather-ball']);
 // 場に置く技のうち、相手の場に置くもの（マジックミラーで跳ね返る）。
 const OPPONENT_HAZARD_EFFECTS: ReadonlySet<FieldEffect> = new Set<FieldEffect>(['stealth-rock', 'spikes', 'toxic-spikes', 'sticky-web']);
 
-// マジックミラーで跳ね返る変化技（相手に向けた変化技と、相手の場に置く技）。
+// マジックミラーで跳ね返る変化技（相手に向けた変化技と、相手の場に置く技）。おきみやげは跳ね返らない（本編仕様）。
 function isReflectable(move: MoveData): boolean {
-  if (!isStatusMove(move)) return false;
+  if (!isStatusMove(move) || move.userFaints === true) return false;
   return hasOpponentStatusEffect(move) || move.forcesSwitch === true
     || (move.fieldEffect != null && OPPONENT_HAZARD_EFFECTS.has(move.fieldEffect));
 }
@@ -345,11 +358,13 @@ export class BattleEngine {
           this.log.push(`${p.name}はカゴのみでねむりから目覚めた`);
         }
 
-        // ラムのみ: 状態異常を回復する（1回限り）。
-        if (p.item === 'lum-berry' && !p.itemUsed && p.status) {
+        // ラムのみ: 状態異常とこんらんを回復する（1回限り）。
+        if (p.item === 'lum-berry' && !p.itemUsed && (p.status || p.isConfused)) {
+          const cured = p.status ? '状態異常' : 'こんらん';
           p.removeStatus();
+          p.resetConfusion();
           p.itemUsed = true;
-          this.log.push(`${p.name}はラムのみで状態異常が回復した`);
+          this.log.push(`${p.name}はラムのみで${cured}が回復した`);
         }
 
         // どくどくだま: ターン終了時に猛毒状態になる（1回限り）。
@@ -573,6 +588,11 @@ export class BattleEngine {
       finalDamage = Math.floor(finalDamage * 0.75);
     }
 
+    // 無防備（きょけんとつげきの後）: 受けるダメージが2倍になる。
+    if (defender.wideOpen) {
+      finalDamage *= WIDE_OPEN_DAMAGE_MULTIPLIER;
+    }
+
     // かんつうドリル: まもるを貫通した接触技は、本来の1/4のダメージになる（本編仕様）。
     if (defender.protecting && attacker.ability === 'piercing-drill' && this.piercesProtect(attacker, move)) {
       finalDamage = Math.floor(finalDamage / 4);
@@ -669,9 +689,56 @@ export class BattleEngine {
     return effectiveDamage;
   }
 
+  // こんらんの自傷ダメージ。威力40・タイプなしの物理で、自分のこうげきとぼうぎょ（能力ランク込み）で計算する。
+  // 急所・タイプ一致・やけど・特性・持ち物の補正は乗らず、乱数だけが掛かる（第7世代以降の本編仕様）。
+  private confusionSelfDamage(pokemon: Pokemon): number {
+    const attack = Math.floor(pokemon.stats.ATK * pokemon.getStatStageMultiplier('ATK'));
+    const defense = Math.max(1, Math.floor(pokemon.stats.DEF * pokemon.getStatStageMultiplier('DEF')));
+    const base = Math.floor(((2 * 50 / 5 + 2) * CONFUSION_SELF_HIT_POWER * (attack / defense)) / 50) + 2;
+    return Math.max(1, Math.floor(base * this.rollDamageFactor()));
+  }
+
+  // こんらんの判定。自分を攻撃して動けなかったら true。
+  // みがわりがいても本体が受ける。きあいのタスキ・がんじょうでは耐えられない（本編仕様）。ばけのかわは1回防ぐ。
+  private hurtsItselfInConfusion(pokemon: Pokemon): boolean {
+    const actionsLeft = pokemon.confusionTurnsLeft;
+    if (actionsLeft === null) return false;
+    if (actionsLeft <= 0) {
+      pokemon.resetConfusion();
+      this.log.push(`${pokemon.name}のこんらんが解けた`);
+      return false;
+    }
+    pokemon.applyConfusion(actionsLeft - 1);
+    this.log.push(`${pokemon.name}はこんらんしている`);
+    if (this.rng.next() >= CONFUSION_SELF_HIT_CHANCE) return false;
+
+    const rolled = this.confusionSelfDamage(pokemon);
+    const damage = pokemon.ability === 'disguise' ? breakDisguise(pokemon, rolled, this) : rolled;
+    // engine を渡さないのは、きあいのタスキ（apply-damage のフック）を発動させないため。
+    pokemon.takeDamage(damage);
+    this.log.push(`${pokemon.name}はわけもわからず自分を攻撃して${damage}のダメージを受けた`);
+    if (pokemon.isFainted) this.log.push(`${pokemon.name}は戦闘不能になった`);
+    return true;
+  }
+
+  // こんらんさせる。既にこんらんしている・ミストフィールドで接地している相手には効かない（本編仕様）。
+  private confuse(target: Pokemon): void {
+    if (target.isConfused) return;
+    if (this.field.terrain === 'misty-terrain' && this.isGrounded(target)) return;
+    const range = CONFUSION_MAX_ACTIONS - CONFUSION_MIN_ACTIONS + 1;
+    target.applyConfusion(CONFUSION_MIN_ACTIONS + Math.floor(this.rng.next() * range));
+    this.log.push(`${target.name}はこんらんした`);
+  }
+
   useMove(attacker: Pokemon, defender: Pokemon, move: MoveData): UseMoveResult {
     this.actedThisTurn.add(attacker);
-    if (move.pp <= 0) {
+    // 無防備は、自分が行動しようとした時点で解ける（その後ねむり・まひで動けなくても解ける。本編仕様）。
+    attacker.wideOpen = false;
+    // 溜めていた技を撃つターンか。溜めはここで消えるので、以降で動けなかったら技は不発に終わる（本編仕様）。
+    const releasesCharge = attacker.chargingMoveName !== null && attacker.chargingMoveName === move.name;
+    attacker.resetCharging();
+    // 溜め技のPPは溜めに入ったターンに消費済み。
+    if (move.pp <= 0 && !releasesCharge) {
       this.log.push(`${attacker.name}は${move.name}を出そうとしたが、PPが残っていない！`);
       return { outcome: 'failed', reason: 'no-pp' };
     }
@@ -694,6 +761,9 @@ export class BattleEngine {
       this.log.push(`${attacker.name}はひるんで技がだせない`);
       return { outcome: 'failed', reason: 'flinched' };
     }
+    if (this.hurtsItselfInConfusion(attacker)) {
+      return { outcome: 'failed', reason: 'confused' };
+    }
     if (attacker.status === 'paralysis') {
       if (this.rng.next() < 0.25) {
         this.log.push(`${attacker.name}はまひして動けない`);
@@ -703,7 +773,8 @@ export class BattleEngine {
 
     // プレッシャー: 相手が持っていると、こちらのPP消費が2倍になる（かたやぶりは無視）。
     // わるあがきはPPを持たないので消費しない（プレッシャーも乗らない）。
-    if (move.ignoresTypeEffectiveness && move.name === 'わるあがき') {
+    // 溜め技を撃つターンも消費しない（溜めに入ったターンに払っている）。
+    if ((move.ignoresTypeEffectiveness && move.name === 'わるあがき') || releasesCharge) {
       // no-op
     } else {
       const pressureTax = defender.ability === 'pressure' && attacker.ability !== 'mold-breaker' ? 2 : 1;
@@ -718,7 +789,8 @@ export class BattleEngine {
 
     this.log.push(`${attacker.name}の${move.name}`);
     const attackerSide = this.getSide(attacker);
-    if (attackerSide !== null) {
+    // 溜め技は1回の使用として、溜めに入ったターンにだけ記録する。
+    if (attackerSide !== null && !releasesCharge) {
       this.moveLog.push({
         turn: this.turn,
         side: attackerSide,
@@ -750,6 +822,18 @@ export class BattleEngine {
     if (encoredMove && encoredMove.name !== move.name) {
       this.log.push(`${attacker.name}はアンコールで${encoredMove.name}しか出せない！`);
       return { outcome: 'failed', reason: 'encored' };
+    }
+
+    // 溜め技（エレクトロビーム等）: 溜めに入った時点で能力変化が掛かり、攻撃は次のターンになる。
+    // 相手のまもる・タイプ相性・特性は、撃つターンにだけ見る。溜め不要の天候なら、そのまま攻撃する。
+    if (isDamageMove(move) && move.chargesFirst && !releasesCharge) {
+      if (move.selfStatChange) this.applySelfStatChange(attacker, move.selfStatChange);
+      if (needsChargeTurn(move, this.weatherFor(attacker))) {
+        attacker.chargingMoveName = move.name;
+        attacker.recordLastMove(move.name);
+        this.log.push(`${attacker.name}は力を溜めている`);
+        return { outcome: 'effect-applied', pivot: false };
+      }
     }
 
     return this.executeMove(attacker, defender, move, false);
@@ -869,13 +953,15 @@ export class BattleEngine {
 
     }
 
-    if (move.accuracy < 100) {
+    // 天候で命中率が変わる技（ぼうふう等）と、無防備の相手（必中）を先に解決する。必中なら乱数を引かない。
+    const accuracy = defender.wideOpen ? 'always' : accuracyInWeather(move, this.weatherFor(attacker));
+    if (accuracy !== 'always' && accuracy < 100) {
       // ノーガード(no-guard): 攻撃側・防御側どちらかが持てば命中率100%になる。
       const attackerNoGuard = getAbilityDefinition(attacker.ability)?.name === 'no-guard';
       const defenderNoGuard = getAbilityDefinition(defender.ability)?.name === 'no-guard';
       // ふぶき: ゆきの間は必中（本編仕様）。
       const snowBlizzard = this.weather === 'snow' && (move.name === 'ふぶき' || move.name === 'blizzard');
-      if (!attackerNoGuard && !defenderNoGuard && !snowBlizzard && this.rng.next() * 100 > move.accuracy) {
+      if (!attackerNoGuard && !defenderNoGuard && !snowBlizzard && this.rng.next() * 100 > accuracy) {
         this.log.push('技は外れた');
         // 飛び膝蹴り等のクラッシュダメージ（最大HPの50%）
         if (isDamageMove(move) && move.crashDamage) {
@@ -1265,6 +1351,13 @@ export class BattleEngine {
         if (targetChanges !== null) {
           this.applyTargetStatChange(attacker, defender, targetChanges);
         }
+        // おきみやげ: 成立したら使用者が倒れる。相手の能力が下がらなくても（クリアボディ等）倒れる。
+        // 外れた・まもる・みがわりで防がれたときは、ここまで来ないので倒れない（第5世代以降）。
+        // engine を渡さないのは、きあいのタスキ（apply-damage のフック）で耐えさせないため。
+        if (move.userFaints) {
+          attacker.takeDamage(attacker.currentHP);
+          this.log.push(`${attacker.name}は${move.name}で倒れた`);
+        }
         return effectApplied();
       }
     }
@@ -1621,6 +1714,11 @@ export class BattleEngine {
           && defender.ability !== 'inner-focus' && this.rng.next() * 100 < flinchChance) {
         this.flinchedThisTurn.add(defender);
       }
+      // こんらんの追加効果（ぼうふう等）。みがわりが受けたときは効かない（本編仕様）。
+      const confusionChance = isDamageMove(move) ? move.confusionChance ?? 0 : 0;
+      if (!sheerForce && confusionChance > 0 && !substituteAbsorbed && this.rng.next() * 100 < confusionChance) {
+        this.confuse(defender);
+      }
       // ひけんちえなみ等: 命中時に相手側にまきびしを設置する追加効果。
       if (!sheerForce && move.inflictsSpikes) {
         const defenderSide = this.getSide(defender);
@@ -1638,8 +1736,15 @@ export class BattleEngine {
 
     // リーフストームのような「威力を持つが使用者自身の能力も変化する」技。
     // ちからずくで打ち消すのは上がる側（ニトロチャージ等）だけ。インファイト等の下がる側は追加効果ではない。
-    if (move.selfStatChange && !(sheerForce && isSecondarySelfBoost(move))) {
+    // 溜め技の能力変化は、溜めに入ったときに掛け終えている。
+    if (move.selfStatChange && !move.chargesFirst && !(sheerForce && isSecondarySelfBoost(move))) {
       this.applySelfStatChange(attacker, move.selfStatChange);
+    }
+
+    // きょけんとつげき: 当てた後、次に自分が行動するまで無防備になる（みがわりに当てたとき・倒しきったときも）。
+    if (move.leavesWideOpen && !attacker.isFainted) {
+      attacker.wideOpen = true;
+      this.log.push(`${attacker.name}は無防備になった`);
     }
 
     // でんこうそうげき: 攻撃後に自分のタイプを失う（でんき・かくとうなら かくとう単タイプになる）。

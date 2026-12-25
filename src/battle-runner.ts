@@ -389,6 +389,7 @@ export class BattleSession {
     hpBefore: number,
     logStart: number,
     stagesBefore: { attack: number; defense: number },
+    defenderWideOpen: boolean,
   ): void {
     if (move.category === 'status') return;
     const attackerTeam = side === 0 ? this.teamA : this.teamB;
@@ -410,6 +411,7 @@ export class BattleSession {
       knockedOut: defender.isFainted,
       attackStage: stagesBefore.attack,
       defenseStage: stagesBefore.defense,
+      ...(defenderWideOpen ? { defenderWideOpen } : {}),
     });
   }
 
@@ -502,6 +504,9 @@ export class BattleSession {
     outgoing.resetTaunt(); // ちょうはつも場を離れると解除される
     outgoing.resetDrowsy(); // あくびのねむけも場を離れると解除される
     outgoing.resetEncore(); // アンコールも場を離れると解除される
+    outgoing.resetConfusion(); // こんらんも場を離れると治る
+    outgoing.resetCharging(); // 溜め技の溜めも場を離れると失われる
+    outgoing.wideOpen = false; // きょけんとつげきの無防備も場を離れると解ける
     // ばけのかわは場を離れても戻らない（バトル中1回きり。第8世代以降）。リセットしない。
     outgoing.resetSubstitute(); // みがわりは場を離れると消える
     outgoing.resetProtect(); // まもるの連続使用のカウントも場を離れると切れる
@@ -528,6 +533,14 @@ export class BattleSession {
     }
   }
 
+  // 溜め技を溜めているポケモンは、溜めた技を撃つ以外の行動（別の技・交代・メガシンカ）を選べない。
+  // getLegalActions もその手しか返さないが、別の行動を渡されても（先読みの相手の手など）ここで差し替える。
+  private continueCharging(pokemon: Pokemon, action: AgentDecision['action']): AgentDecision['action'] {
+    const moveIndex = pokemon.chargingMoveIndex;
+    if (moveIndex === null || action.type === 'forfeit') return action;
+    return { type: 'move', moveIndex, target: 0 };
+  }
+
   // 両陣営が同時に選んだ行動を適用する。交代は(switch-in効果の上書き順を除き)
   // 移動より先に解決し、技はその場に出ている側のcalculateSpeed順（トリックルーム込み、
   // 同速はランダム）に実行する。
@@ -542,8 +555,8 @@ export class BattleSession {
     this.reasoningLog.push({ turn: this.engine.turn, side: 0, pokemonName: this.activeA.name, reasoning: decisionA.reasoning });
     this.reasoningLog.push({ turn: this.engine.turn, side: 1, pokemonName: this.activeB.name, reasoning: decisionB.reasoning });
 
-    const actionA = decisionA.action;
-    const actionB = decisionB.action;
+    const actionA = this.continueCharging(this.activeA, decisionA.action);
+    const actionB = this.continueCharging(this.activeB, decisionB.action);
 
     // forfeit 処理: 降参した側は行動しない（ログのみ）
     if (actionA.type === 'forfeit') {
@@ -669,7 +682,12 @@ export class BattleSession {
         continue;
       }
       // 相手が先に倒れていたら、相手に向ける技は出せない。自分や場に対する技はそのまま出る（本編仕様）。
-      if (defender.isFainted && needsLivingTarget(chosenMove)) continue;
+      // 溜めていた技の相手がいなくなったときは、溜めも失われる。
+      if (defender.isFainted && needsLivingTarget(chosenMove)) {
+        attacker.resetCharging();
+        continue;
+      }
+      const defenderWideOpen = defender.wideOpen;
       const hpBefore = defender.maxHP === 0 ? 0 : defender.currentHP / defender.maxHP;
       const hadSubstitute = defender.substituteHP > 0;
       const logStart = this.engine.log.length;
@@ -683,7 +701,9 @@ export class BattleSession {
       // 技が出た（moveLog に載った）ときだけ相手に見える。
       if (this.engine.moveLog.length > moveLogLength) this.revealMove(side === 0 ? 1 : 0, attacker, action.moveIndex);
       if (isDamageResult(result) && !hadSubstitute && chosenMove.category !== 'status') {
-        this.recordObservedDamage(side, attacker, defender, chosenMove, result.effectiveness, hpBefore, logStart, stagesBefore);
+        // 溜め不要の天候で撃った溜め技は、特攻が上がった後のランクで当たっている。
+        if (chosenMove.chargesFirst) stagesBefore.attack = attacker.statStages[physicalMove ? 'ATK' : 'SPATK'];
+        this.recordObservedDamage(side, attacker, defender, chosenMove, result.effectiveness, hpBefore, logStart, stagesBefore, defenderWideOpen);
       }
       // こだわり系は「技を出した時点」で固定される（外した場合も固定される）。わるあがきは固定しない。
       if (action.moveIndex >= 0) attacker.lockMove(action.moveIndex);
@@ -757,6 +777,8 @@ export class BattleSession {
     const carriedStages = pivotMove?.passStats ? { ...active.statStages } : null;
     // しっぽきり: 身代わりを交代先に引き継ぐ（switchTo が退場側の身代わりを消すため先に控える）。
     const carriedSubstitute = pivotMove?.shedTail ? active.substituteHP : 0;
+    // バトンタッチはこんらんも引き継ぐ（本編仕様）。
+    const carriedConfusion = pivotMove?.passStats ? active.confusionTurnsLeft : null;
 
     this.reasoningLog.push({ turn: this.engine.turn, side, pokemonName: active.name, reasoning: decision.reasoning });
     this.switchTo(side, replacement, team);
@@ -767,6 +789,11 @@ export class BattleSession {
         incoming.statStages[key] = carriedStages[key];
       }
       this.engine.log.push(`${incoming.name}は能力変化を引き継いだ`);
+    }
+    if (carriedConfusion !== null) {
+      const incoming = side === 0 ? this.activeA : this.activeB;
+      incoming.applyConfusion(carriedConfusion);
+      this.engine.log.push(`${incoming.name}はこんらんを引き継いだ`);
     }
     if (carriedSubstitute > 0) {
       const incoming = side === 0 ? this.activeA : this.activeB;

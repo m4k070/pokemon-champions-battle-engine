@@ -70,6 +70,12 @@ export interface LegalActions {
 // PP切れ・こだわり系拘束・交代必須状況を踏まえた合法手の一覧。
 // RandomBattleAgentとLLM系エージェント双方が同じ判定ロジックに乗るための共通ヘルパー。
 export function getLegalActions(context: BattleContext): LegalActions {
+  // 溜め技を溜めている間は、その技を撃つしかない（PPは消費済みなので 0 でも撃てる。交代・メガシンカもできない）。
+  const chargingIndex = context.mustSwitch ? null : context.self.chargingMoveIndex;
+  if (chargingIndex !== null) {
+    return { moves: [{ index: chargingIndex, move: context.self.moves[chargingIndex] }], switches: [], canMegaEvolve: false };
+  }
+
   // mustSwitchの場面（瀕死交代・pivot技の攻撃後交代）では技を選べない。
   const moves = context.mustSwitch
     ? []

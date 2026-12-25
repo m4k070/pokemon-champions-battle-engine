@@ -13,6 +13,7 @@ import type {
   SecondaryStatusEffect,
   SelfStatChange,
   TargetStatChange,
+  AccuracyInWeather,
   WeatherType,
 } from './types.js';
 
@@ -122,6 +123,12 @@ abstract class DamageMoveBase implements Omit<DamageMoveData, 'category'> {
   doublesIfTargetDamaged: boolean;
   powerPerFaintedAlly: boolean;
   flinchChance: number;
+  confusionChance: number;
+  accuracyInWeather: AccuracyInWeather | null;
+  chargesFirst: boolean;
+  chargeSkipWeather: WeatherType | null;
+  leavesWideOpen: boolean;
+  userFaints: boolean;
   reflectsSpecialDamage: boolean;
   doublesIfHitFirst: boolean;
   superEffectiveOnWater: boolean;
@@ -184,6 +191,12 @@ abstract class DamageMoveBase implements Omit<DamageMoveData, 'category'> {
     this.doublesIfTargetDamaged = data.doublesIfTargetDamaged ?? false;
     this.powerPerFaintedAlly = data.powerPerFaintedAlly ?? false;
     this.flinchChance = data.flinchChance ?? 0;
+    this.confusionChance = data.confusionChance ?? 0;
+    this.accuracyInWeather = data.accuracyInWeather ?? null;
+    this.chargesFirst = data.chargesFirst ?? false;
+    this.chargeSkipWeather = data.chargeSkipWeather ?? null;
+    this.leavesWideOpen = data.leavesWideOpen ?? false;
+    this.userFaints = data.userFaints ?? false;
     this.reflectsSpecialDamage = data.reflectsSpecialDamage ?? false;
     this.doublesIfHitFirst = data.doublesIfHitFirst ?? false;
     this.superEffectiveOnWater = data.superEffectiveOnWater ?? false;
@@ -241,6 +254,7 @@ export class StatusMove implements StatusMoveData {
   revivesFainted: boolean;
   selfLosesType: TypeName | null;
   forcesSwitch: boolean;
+  userFaints: boolean;
 
   constructor(data: StatusMoveInput) {
     this.name = data.name;
@@ -275,6 +289,7 @@ export class StatusMove implements StatusMoveData {
     this.revivesFainted = data.revivesFainted ?? false;
     this.selfLosesType = data.selfLosesType ?? null;
     this.forcesSwitch = data.forcesSwitch ?? false;
+    this.userFaints = data.userFaints ?? false;
   }
 }
 
@@ -344,12 +359,13 @@ export function needsLivingTarget(move: MoveData): boolean {
 }
 
 // 追加効果（ちからずくで打ち消せる効果）を持つダメージ技か。
-// 状態異常・ひるみ・相手の能力変化・まきびしの設置と、使用者の能力が上がる効果が当たる。
+// 状態異常・ひるみ・こんらん・相手の能力変化・まきびしの設置と、使用者の能力が上がる効果が当たる。
 // インファイト・りゅうせいぐんのように使用者の能力が下がる効果は追加効果ではない（本編仕様）。
 export function hasSecondaryEffect(move: MoveData): boolean {
   if (!isDamageMove(move)) return false;
   return move.secondaryEffect != null
     || (move.flinchChance ?? 0) > 0
+    || (move.confusionChance ?? 0) > 0
     || (move.targetStatChange?.length ?? 0) > 0
     || move.inflictsSpikes === true
     || isSecondarySelfBoost(move);
@@ -359,6 +375,18 @@ export function hasSecondaryEffect(move: MoveData): boolean {
 export function isSecondarySelfBoost(move: MoveData): boolean {
   const changes = move.selfStatChange ?? [];
   return changes.length > 0 && changes.every((change) => change.delta > 0);
+}
+
+// 天候を踏まえた命中率（%）。'always' は必中。
+export function accuracyInWeather(move: MoveData, weather: WeatherType | null): number | 'always' {
+  if (!isDamageMove(move) || weather === null) return move.accuracy;
+  return move.accuracyInWeather?.[weather] ?? move.accuracy;
+}
+
+// 溜めのターンが要る技か（その天候では溜めずに撃てる技なら false）。
+export function needsChargeTurn(move: MoveData, weather: WeatherType | null): boolean {
+  if (!isDamageMove(move) || move.chargesFirst !== true) return false;
+  return weather === null || move.chargeSkipWeather !== weather;
 }
 
 // --- ファクトリ ---

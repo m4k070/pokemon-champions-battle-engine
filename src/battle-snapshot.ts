@@ -60,6 +60,10 @@ export interface PokemonSnapshot {
   encoredUntilTurn?: number | null;
   lastMoveName?: string | null;
   hasAppeared?: boolean;
+  // こんらん・溜め技・無防備。無い古いスナップショットは「なし」として復元する。
+  confusionTurnsLeft?: number | null;
+  chargingMoveName?: string | null;
+  wideOpen?: boolean;
 }
 
 export interface FieldSnapshot {
@@ -140,6 +144,8 @@ export interface ObservedDamage {
   // 撃ったときの攻撃側の攻撃（特攻）ランクと、受けた側の防御（特防）ランク。逆算のときにランクの分を割り引く。
   attackStage?: number;
   defenseStage?: number;
+  // 受けた側が無防備（きょけんとつげきの後）で、ダメージが2倍になっていたか。
+  defenderWideOpen?: boolean;
 }
 
 export interface BattleSnapshot {
@@ -217,6 +223,9 @@ export function snapshotPokemon(pokemon: Pokemon): PokemonSnapshot {
     encoredUntilTurn: pokemon.encoredUntilTurn,
     lastMoveName: pokemon.lastMoveName,
     hasAppeared: pokemon.hasAppeared,
+    confusionTurnsLeft: pokemon.confusionTurnsLeft,
+    chargingMoveName: pokemon.chargingMoveName,
+    wideOpen: pokemon.wideOpen,
   };
 }
 
@@ -263,6 +272,9 @@ export function restorePokemon(snapshot: PokemonSnapshot): Pokemon {
     encoredUntilTurn: snapshot.encoredUntilTurn ?? null,
     lastMoveName: snapshot.lastMoveName ?? null,
     hasAppeared: snapshot.hasAppeared ?? false,
+    confusionTurnsLeft: snapshot.confusionTurnsLeft ?? null,
+    chargingMoveName: snapshot.chargingMoveName ?? null,
+    wideOpen: snapshot.wideOpen ?? false,
   });
 }
 

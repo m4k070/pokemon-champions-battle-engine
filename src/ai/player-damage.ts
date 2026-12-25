@@ -2,7 +2,7 @@ import type { Pokemon } from '../pokemon.js';
 import { shallowClonePokemon } from '../pokemon.js';
 import type { MoveData, StatStageKey } from '../types.js';
 import type { ObservedDamage } from '../battle-snapshot.js';
-import { createMove } from '../move.js';
+import { createMove, isDamageMove } from '../move.js';
 import type { BattleContext } from './battle-agent.js';
 import { compatibleSets, defaultBelief } from './opponent-belief.js';
 import type { Belief } from './opponent-belief.js';
@@ -57,7 +57,12 @@ function observedRatio(
   const defenseKey: StatStageKey = physical ? 'DEF' : 'SPDEF';
   const a = cloneWith(attacker, { stages: { [attackKey]: entry.attackStage ?? attacker.statStages[attackKey] } });
   const d = cloneWith(defender, { stages: { [defenseKey]: entry.defenseStage ?? defender.statStages[defenseKey] }, fullHp: true });
-  const predicted = estimateDamage(a, d, { ...move, accuracy: 100 }, damageEnvironment(context, attackerIsSelf));
+  // 溜め技は「撃ったターン」の観察なので、溜め終わった状態で見積もる（ランクは撃ったときの値で入っている）。
+  if (isDamageMove(move) && move.chargesFirst) a.chargingMoveName = entry.move;
+  d.wideOpen = entry.defenderWideOpen ?? false;
+  // 当たった観察なので、命中率は掛けない（天候で変わる命中率も外す）。
+  const landed: MoveData = isDamageMove(move) ? { ...move, accuracy: 100, accuracyInWeather: null } : move;
+  const predicted = estimateDamage(a, d, landed, damageEnvironment(context, attackerIsSelf));
   if (predicted.fraction <= 0) return null;
   return entry.fraction / predicted.fraction;
 }

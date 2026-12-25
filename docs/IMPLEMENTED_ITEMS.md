@@ -128,10 +128,40 @@
 | さいきのいのり | ひんしの味方1体を最大HPの半分で復活させる。対象は選べず、並び順で最初のひんしが対象。ひんしが不在なら失敗 | `revivesFainted` / `Pokemon.revive` |
 | さむいギャグ | 手持ちと入れ替わり、5ターン雪にする（つめたいいわで8ターン） | `weather: 'snow'` + `pivot` |
 | アシッドボム | 特殊どく40。100%で相手のとくぼう-2 | `targetStatChange` |
+| エレクトロビーム（溜め技） | 1ターン目に特攻+1で溜め、2ターン目に攻撃する。雨なら1ターン目に攻撃する。溜めている間は別の技・交代・メガシンカを選べず、撃つターンに動けなければ溜めは失われる。PPは溜めに入ったターンに1回だけ減る | `chargesFirst` / `chargeSkipWeather: 'rain'` / `selfStatChange` / `Pokemon.chargingMoveName` / `getLegalActions` |
+| きょけんとつげき（無防備） | 当てた後、次に自分が行動するまで、相手の技が必中になり受けるダメージが2倍になる。交代で解ける | `leavesWideOpen` / `Pokemon.wideOpen` |
+| ぼうふう | 雨で必中、晴れで命中50。30%で相手をこんらんさせる | `accuracyInWeather: { rain: 'always', sun: 50 }` / `confusionChance: 30` |
+| こんらん | 1〜4回の行動の間、1/3で自分を攻撃する（威力40・タイプなしの物理。急所・特性・持ち物・やけどは乗らない）。状態異常とは別枠。交代・ラムのみで治り、バトンタッチで引き継ぐ。みがわり・ミストフィールド（接地）はかかるのを防ぐ。ばけのかわは自傷も1回防ぐ | `Pokemon.confusionTurnsLeft` / `BattleEngine.hurtsItselfInConfusion` |
+| おきみやげ | 相手の攻撃・特攻を2段階下げ、使用者が倒れる。まもる・みがわりに防がれたとき・外れたときは倒れない。クリアボディ等で下がらなくても倒れる。マジックミラーで跳ね返らない | `userFaints: true` + `targetStatChange` |
+
+### 溜め技・無防備・こんらん・おきみやげ（2026-12-25 追加）
+
+テスト: `tests/used-move-effects.test.ts`。どれも技データの指定で効くので、指定の無いカタログでは動きが変わらない。
+
+**出典（2026-12-25 に確認）**
+
+| 仕様 | チャンピオンズの資料 | 本編の仕様で補ったところ |
+|------|--------------------|------------------------|
+| エレクトロビーム | [pokemon-zone](https://www.pokemon-zone.com/champions/moves/electro-shot/): 威力130・命中100・PP12。使ったターンに溜め、次のターンに攻撃。使ったターンに特攻+1。雨ならすぐ攻撃 | 動けなかったときに溜めが失われること、PPを払う時点、溜め中に交代できないこと |
+| きょけんとつげき | [Serebii](https://serebii.net/attackdex-champions/glaiverush.shtml)・[gamewith](https://gamewith.jp/pokemon-champions/575703): 威力120・命中100・PP8。次に行動するまで無防備。[無防備](https://www.pokemon-zone.com/champions/status/wide-open/): 相手の技が必中・ダメージ2倍 | 当たったときだけ無防備になること（[Bulbapedia](https://bulbapedia.bulbagarden.net/wiki/Glaive_Rush_(move))） |
+| ぼうふう | [gamewith](https://gamewith.jp/pokemon-champions/554232): 威力110・命中70・PP12。30%でこんらん、雨で必中、晴れで命中が下がる | 晴れの命中率50（チャンピオンズの資料には数値が無い） |
+| こんらん | [gamewith](https://gamewith.jp/pokemon-champions/546478)・[pokemon-zone](https://www.pokemon-zone.com/champions/status/confused/): 1〜4ターン、1/3で自傷、威力40の物理。[ラムのみ](https://gamewith.ai/pokemon-champions/ja/items/152)で治る | ターン数が等確率であること、自傷に乗らない補正、バトンタッチで引き継ぐこと（[Bulbapedia](https://bulbapedia.bulbagarden.net/wiki/Confused)） |
+| おきみやげ | [vandal](https://vandal.elespanol.com/en/pokemon-champions/pokemon-champions-all-moves-effects-and-stats.html): 命中100・PP12。攻撃・特攻を2段階下げ、使用者が倒れる | 防がれたとき・下がらないときの扱い（[Bulbapedia](https://bulbapedia.bulbagarden.net/wiki/Memento_(move)) 第5世代以降） |
+
+本編で補ったもののうち出典の無いもの（溜めが失われる条件・PPを払う時点・溜め中の交代、晴れの命中率、みがわり・ミストフィールドでこんらんしないこと）は、本編の一般的な仕様に合わせたもので、参照したページでは確かめられていない。
+
+チャンピオンズの[技の変更一覧](https://serebii.net/pokemonchampions/updatedattacks.shtml)に、この4つの技は載っていない（本編からの変更は見つからなかった）。
+
+**まだ見ていないところ**
+
+- 方策の概算（`damageRatio`。凍結ベースライン v1 と、V の `damage_out` 等の特徴量）は、エレクトロビームをすぐ当たる威力130の技として数える。凍結した基準と学習済みの V の入力を変えないため、そのままにした。見積もり列（`estimateDamage`、est_*）は、溜めが要るターンを0として扱う。
+- 溜め・こんらん・無防備は、V の特徴量に無い。1手先読みの中では実際に起きるが、読んだ先の局面の評価には出ない。
+- ソーラービームも `chargesFirst` + `chargeSkipWeather: 'sun'` で溜め技になるが、雨・砂・雪で威力が半減する効果は未実装。
+- こんらんさせる変化技（あやしいひかり・いばる等）と、マイペース・キーのみは未実装（構築での採用なし）。
 
 **まきびし・どくびしは `fieldEffect`（'spikes' / 'toxic-spikes'）として実装済み**（前の記録で未実装と書いていたのは誤り）。
 
-**残っている主な未実装の技効果**（pokesol M-4 トップ5が使う技80件から抽出）: サイコショック（特殊技なのに相手のぼうぎょで計算）、サイコファング（壁を壊す）、パワフルエッジ（まもるを貫通）、フリーズドライ（みずに抜群）、ヘビーボンバー（体重比で威力）、うたかたのアリア（相手のやけどを治す）、クリアスモッグ（相手の能力変化をリセット）、じごくづき（音技を封じる）、トリック（持ち物の交換）。
+**残っている主な未実装の技効果**（pokesol M-4 トップ5が使う技80件から抽出）: サイコショック（特殊技なのに相手のぼうぎょで計算）、サイコファング（壁を壊す）、パワフルエッジ（まもるを貫通）、ヘビーボンバー（体重比で威力）、うたかたのアリア（相手のやけどを治す）、クリアスモッグ（相手の能力変化をリセット）、じごくづき（音技を封じる）、トリック（持ち物の交換）。
 
 **天候を延ばすいわ**: あついいわ（にほんばれ）・しめったいわ（あめ）・さらさらいわ（すなあらし）・つめたいいわ（ゆき）を持つと、技で張った天候が5ターンではなく8ターンになる（`WEATHER_ROCK_ITEMS`。特性で張った天候は対象外）。
 
@@ -164,7 +194,7 @@
 |------|-----|------|------|
 | とつげきチョッキ | `assault-vest` | 特防1.5倍 / 変化技を選べない | 合法手判定への追加が必要 |
 | じゃくてんほけん | `weakness-policy` | 効果抜群を受けたとき攻撃・特攻+2 | |
-| しめったいわ | `damp-rock` | あめふらしの持続を8ターンに延長 | 天候持続ターンが固定5のため |
+| しめったいわ | `damp-rock` | 特性（あめふらし）で張った雨を8ターンに延長 | 技で張った雨の延長は実装済み（`WEATHER_ROCK_ITEMS`）。特性で張った天候は5ターン固定のため未対応 |
 | その他の半減実・こだわりトリック等 | | | |
 
 ---

@@ -12,6 +12,7 @@ export type {
   SecondaryStatusEffect,
   SelfStatChange,
   TargetStatChange,
+  AccuracyInWeather,
   MoveData,
   DamageMoveData,
   PhysicalMoveData,
