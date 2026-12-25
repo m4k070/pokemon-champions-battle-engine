@@ -54,7 +54,7 @@
 | てっぺき | 自分のぼうぎょランクを2段階上げる | `applySelfStatChange`（`selfStatChange`）。テスト: `tests/stat-stages.test.ts` |
 | ボディプレス | ダメージ計算に「こうげき」ではなく「ぼうぎょ」とその能力ランクを使う。やけどでも半減しない | `calculateAttack`（`usesDefenseForAttack`）。テスト: `tests/stat-stages.test.ts` |
 | かげうち | 優先度+1のゴースト物理技（解決順は既存の優先度ソートに載る） | `battle-runner` の優先度ソート。テスト: `tests/priority-and-encore.test.ts` |
-| アンコール | 相手が直前に使った技を3ターン固定する（交代で解除。直前の技が無ければ失敗） | `useMove`（`inflictsEncore`）→ `Pokemon.applyEncore` / `canUseMove` / `startTurn` の期限解除。テスト: `tests/priority-and-encore.test.ts` |
+| アンコール | 相手が直前に使った技を3ターン固定する（相手がまだ動いていなければそのターンを含む。交代で解除。直前の技が無ければ失敗） | `useMove`（`inflictsEncore`）→ `Pokemon.applyEncore` / `canUseMove` / `startTurn` の期限解除。テスト: `tests/priority-and-encore.test.ts` |
 | サイコフィールド | 5ターン（グランドコートで8ターン）フィールドを展開。接地している側のエスパー技を1.3倍、接地している相手への先制技を無効化 | `useMove`（`fieldEffect: 'psychic-terrain'`）+ `isGrounded` + 威力補正 + 先制技の無効化。テスト: `tests/terrain.test.ts` |
 | ワイドフォース | サイコフィールド下で接地していれば威力1.5倍（フィールドの1.3倍も重なる） | `calculateAttack` 手前の威力補正（`boostedByPsychicTerrain`）。テスト: `tests/terrain.test.ts` |
 
@@ -100,8 +100,8 @@
 | みがわり | 最大HPの1/4を払って身代わりを出す。ダメージは身代わりが受ける。残りHPが代償以下なら失敗。交代で消える | `createsSubstitute` / `Pokemon.substituteHP` |
 | くろいきり | 場に出ている全員の能力変化をリセットする | `resetsStatStages` |
 | ドレイン技（きゅうけつ・ギガドレイン・むねんのつるぎ等） | 与えたダメージの50%を回復する | `drainPercent` |
-| まもる | そのターン相手の技を無効化。連続使用は成功率が半減（1.0→0.5→…） | `protects` / `Pokemon.protecting` |
-| ねむる | HP全回復＋2ターンのねむり。HP満タン・状態異常ありでは失敗 | `rests` / `Pokemon.applySleep` |
+| まもる | そのターン相手の技を無効化。連続使用は成功率が1回ごとに1/3になる（1→1/3→1/9…、7回目からは下がらない） | `protects` / `Pokemon.protecting` |
+| ねむる | HP全回復＋2回の行動の間ねむり（3回目の行動で目を覚ます）。HP満タン・状態異常ありでは失敗 | `rests` / `Pokemon.applySleep` |
 | 反動（ウェーブタックル・てっていこうせん等） | 与えたダメージの割合、または最大HPの割合を自分も受ける | `recoilPercent` / `recoilMaxHpPercent` |
 | ふいうち | 相手がそのターン攻撃技を選んでいなければ失敗 | `failsUnlessTargetAttacks` / `intendsToAttackThisTurn` |
 | イカサマ | ダメージ計算に相手のこうげきを使う | `usesTargetAttack` |
@@ -111,7 +111,7 @@
 | ダメおし | そのターン既に相手がダメージを受けていれば威力2倍 | `doublesIfTargetDamaged` |
 | トリックフラワー | 必ず急所（シェルアーマー等が優先） | `alwaysCrit` |
 | オーロラベール | 5ターンの間、張られた側が受けるダメージを半減 | `fieldEffect: 'aurora-veil'` |
-| ねがいごと | 2ターン後に場に出ているポケモンを最大HPの半分回復 | `wishes` / `BattleField.wish` |
+| ねがいごと | 次のターンの終了時に、場に出ているポケモンを、使ったポケモンの最大HPの半分だけ回復 | `wishes` / `BattleField.wish` / `wishHeal` |
 | ミストフィールド | 5ターン展開。接地側は状態異常無効＋ドラゴン技半減 | `fieldEffect: 'misty-terrain'` |
 | ほえる・ドラゴンテール | 相手を控えと強制交代させる（無作為） | `forcesSwitch` / `BattleRunner.applyForcedOutSwitch` |
 | ひるみ | `flinchChance`（%）。先に当てたときだけ、相手はそのターン動けない。みがわり・せいしんりょくで防ぐ | `BattleEngine.flinchedThisTurn` |
@@ -120,7 +120,7 @@
 | いやしのねがい | 自分が倒れ、次にその側の場に出たポケモンのHPと状態異常を回復。控えがいなければ失敗 | `healingWish` / `BattleField.healingWish` |
 | ゆきなだれ | そのターン先に攻撃を受けていれば威力2倍 | `doublesIfHitFirst` |
 | フリーズドライ | みずタイプに効果抜群 | `superEffectiveOnWater` |
-| ちょうはつ | 相手を3ターンの間、変化技を使えなくする（選べない・出しても失敗）。みがわりを貫通。メンタルハーブで1回解除。以前は攻撃技を封じる逆の判定で、かける技も無かった | `inflictsTaunt` / `Pokemon.canUseMove` |
+| ちょうはつ | 相手を3ターンの間、変化技を使えなくする（選べない・出しても失敗。相手がまだ動いていなければそのターンを含む）。みがわりを貫通。メンタルハーブで1回解除。以前は攻撃技を封じる逆の判定で、かける技も無かった | `inflictsTaunt` / `Pokemon.canUseMove` |
 | おはかまいり | 倒れている味方1体につき威力+50 | `powerPerFaintedAlly` / `BattleEngine.teamOf` |
 | グラスフィールド | 5ターン展開（グラスメイカー・こぼれダネ）。接地側のくさ技1.3倍、接地している相手へのじしん・じならし半減、ターン終了時に接地側を1/16回復 | `BattleEngine.applyGrassyTerrainHeal` / `GRASSY_SURGE` |
 | グラススライダー | グラスフィールドで使用者が接地していれば優先度+1 | `priorityInGrassyTerrain` / `BattleEngine.movePriority` |
@@ -163,11 +163,11 @@
 
 **残っている主な未実装の技効果**（pokesol M-4 トップ5が使う技80件から抽出）: サイコショック（特殊技なのに相手のぼうぎょで計算）、サイコファング（壁を壊す）、パワフルエッジ（まもるを貫通）、ヘビーボンバー（体重比で威力）、うたかたのアリア（相手のやけどを治す）、クリアスモッグ（相手の能力変化をリセット）、じごくづき（音技を封じる）、トリック（持ち物の交換）。
 
-**天候を延ばすいわ**: あついいわ（にほんばれ）・しめったいわ（あめ）・さらさらいわ（すなあらし）・つめたいいわ（ゆき）を持つと、技で張った天候が5ターンではなく8ターンになる（`WEATHER_ROCK_ITEMS`。特性で張った天候は対象外）。
+**天候を延ばすいわ**: あついいわ（にほんばれ）・しめったいわ（あめ）・さらさらいわ（すなあらし）・つめたいいわ（ゆき）を持つと、技・特性で張った天候が5ターンではなく8ターンになる（`BattleEngine.weatherTurnsFor`）。フィールドはグランドコートで同じく8ターン（`terrainTurnsFor`）。
 
 **タイプ強化の持ち物**: くろいメガネ（あく）・りゅうのキバ（ドラゴン）・しんぴのしずく（みず）・のろいのおふだ（ゴースト）は、対応するタイプの技の威力1.2倍（`TYPE_BOOST_ITEMS`）。**ひかりのねんど**: リフレクター・オーロラベールを8ターンにする（ひかりのかべは技そのものが未実装）。
 
-**特性（2026-10-26 追加）**: きれあじ（切る技1.5倍。切る技は名前の一覧で判定）、すいほう（みず技2倍・受けるほのお技半減・やけど無効）。
+**特性（2026-10-26 追加）**: きれあじ（切る技1.5倍。切る技は名前の一覧で判定。チャンピオンズで加わったシャドークロー・ドラゴンクロー・ブレイククローを含む）、すいほう（みず技2倍・受けるほのお技半減・やけど無効）。
 
 **メガシンカ（2026-10-26 追加、出典は Bulbapedia）**: メガユキメノコ（`froslassite`・こおり/ゴースト・ゆきふらし）、メガアブソルZ（`absolite-z`・あく/ゴースト・きれあじ）、メガムクホーク（`staraptite`・かくとう/ひこう・あまのじゃく）。
 
@@ -188,13 +188,37 @@
 
 **ふうせん（`air-balloon`）**: 割れるまでじめん技が当たらず（失敗理由 `blocked-by-item`）、接地していない扱い（フィールドの効果・まきびし・どくびしを受けない）。ダメージ技を受けると割れる（みがわりが受けたときは割れない）。方策の見積もり（`damageRatio`）は、相手の持ち物が見えない場合があるため、ふうせんを考えていない。
 
+## チャンピオンズの数値（2026-12-25 に照合）
+
+本編と違う、または実装がずれていた数値を直した。テスト: `tests/champions-values.test.ts`。
+
+| 仕様 | 直す前 | 直した後 | 出典 |
+|------|--------|---------|------|
+| 特性の天候＋対応するいわ | 5ターン | 8ターン | [Serebii 持ち物](https://serebii.net/pokemonchampions/items.shtml)（雨・晴れ・砂・雪とも「3 extra」） |
+| エレキメイカー・こぼれダネ＋グランドコート | 5ターン | 8ターン | 同上 |
+| 先頭の特性で張った天候・フィールド | 4ターン（延長で7） | 5ターン（延長で8） | 1ターン目の開始時に1減っていた。残りターンは終了時に減らす |
+| まひで動けない確率 | 25% | 12.5% | [Serebii 状態異常](https://serebii.net/pokemonchampions/statusconditions.shtml)・[pokemon-zone](https://www.pokemon-zone.com/champions/status/)・[gamewith](https://gamewith.jp/pokemon-champions/546478) |
+| ねむりで動けない回数 | 1〜3回（等確率） | 1回（1/3）か2回（2/3）。ねむるは2回 | 同上 |
+| ねむりの数え方 | ターン終了ごと | 動こうとした回数 | 同上（「2回目の行動で 1/3、3回目で必ず」）。交代したターンを数えないのは本編仕様 |
+| こおりが解ける確率 | 20%、上限なし | 25%、3回目には必ず | 同上 |
+| こおりが解ける技 | なし | ほのお技・ねっとうを受ける、フレアドライブ・ねっとうを使う | 同上、[Serebii 技一覧](https://serebii.net/pokemonchampions/moves.shtml)・[vandal](https://vandal.elespanol.com/en/pokemon-champions/pokemon-champions-all-moves-effects-and-stats.html) |
+| タイプによる状態異常の無効 | 変化技だけ。こおりとこおりタイプ、どくとどくタイプは抜け | 追加効果でも無効。抜けも足した | pokemon-zone・gamewith（同上） |
+| まもるの連続成功率 | 1/2 ずつ | 1/3 ずつ（7回目からは下がらない） | [Serebii まもる](https://serebii.net/attackdex-champions/protect.shtml)・[gamewith](https://gamewith.jp/pokemon-champions/554457) |
+| アンコール・ちょうはつ | 相手より先に当てるとアンコールは4回、後に当てるとちょうはつは2回 | どちらも3回 | [op.gg](https://op.gg/pokemon-champions/buff-effects/encore)（説明文「3ターン」）。動いた後に当てたときの数え方は本編仕様 |
+| ねがいごとの回復量 | 回復する側の最大HPの半分 | 使った側の最大HPの半分 | [gamerch](https://gamerch.com/pokemonchampions/980393) |
+| きれあじが乗る技 | シャドークロー等は対象外 | シャドークロー・ドラゴンクロー・ブレイククローも1.5倍 | [Serebii 技の変更](https://serebii.net/pokemonchampions/updatedattacks.shtml) |
+
+- こおりの「3ターン目」は、動こうとした回数で数えた。交代をはさんだときの数え方は資料に無い。
+- すなあらしのダメージは最後のターンの終了時には無い（本編仕様。チャンピオンズの資料では確かめられていない）。5ターンの砂で4回になる。
+- 2026-12-02 のバランス調整（[公式](https://news.pokemon-home.com/ja/page/882.html)）で変わったのは、いやなおと・いわなだれ・はがねのつばさ・きんぞくおん・こおりのいぶきの5技と、もらいび・すじがねいり。技の数値はカタログの側が持つ。もらいびがメガシンカ後も続く変更と、すじがねいりは未対応。
+- 学習済みの V の特徴量 `sleep_left_*` は、残りのターン数ではなく、あと何回の行動を失うかになった。眠った直後の意味は変わらない。
+
 ## 未実装
 
 | 道具 | ID | 効果 | 備考 |
 |------|-----|------|------|
 | とつげきチョッキ | `assault-vest` | 特防1.5倍 / 変化技を選べない | 合法手判定への追加が必要 |
 | じゃくてんほけん | `weakness-policy` | 効果抜群を受けたとき攻撃・特攻+2 | |
-| しめったいわ | `damp-rock` | 特性（あめふらし）で張った雨を8ターンに延長 | 技で張った雨の延長は実装済み（`WEATHER_ROCK_ITEMS`）。特性で張った天候は5ターン固定のため未対応 |
 | その他の半減実・こだわりトリック等 | | | |
 
 ---

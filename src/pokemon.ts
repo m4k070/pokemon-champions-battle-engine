@@ -304,8 +304,8 @@ export class Pokemon {
     return true;
   }
 
-  // ねむる: 指定ターン数のねむり状態にする（本編のねむるは2ターン）。
-  // applyStatus はランダムなターン数になるため、ねむる専用に固定値で入れる。
+  // ねむる: turns 回の行動を眠って過ごす状態にする（ねむるは2回）。
+  // applyStatus はランダムな回数になるため、ねむる専用に固定値で入れる。
   applySleep(turns: number): void {
     this.statusState = { kind: 'sleep', turnsLeft: turns };
   }
@@ -354,17 +354,21 @@ export class Pokemon {
     return elapsedTurns;
   }
 
-  // ねむりの残りターンを1減らす。0になった時点で目を覚ます。
-  // 減らした後の残りターン数を返す（ねむりでなければ0）。
-  consumeSleepTurn(): number {
-    if (this.statusState.kind !== 'sleep') return 0;
-    const turnsLeft = this.statusState.turnsLeft - 1;
-    if (turnsLeft <= 0) {
+  // 眠ったまま動こうとする。まだ起きないなら残りの回数を1減らして true、目を覚ましたら false を返す。
+  spendSleepAction(): boolean {
+    if (this.statusState.kind !== 'sleep') return false;
+    if (this.statusState.turnsLeft <= 0) {
       this.removeStatus();
-      return 0;
+      return false;
     }
-    this.statusState = { kind: 'sleep', turnsLeft };
-    return turnsLeft;
+    this.statusState = { kind: 'sleep', turnsLeft: this.statusState.turnsLeft - 1 };
+    return true;
+  }
+
+  // こおって動けなかった回数を1増やす。
+  countFrozenAction(): void {
+    if (this.statusState.kind !== 'freeze') return;
+    this.statusState = { kind: 'freeze', failedActions: this.statusState.failedActions + 1 };
   }
 
   // やどりぎのタネは（能力ランクと違い）交代すると状態自体が解除される揮発性の状態。

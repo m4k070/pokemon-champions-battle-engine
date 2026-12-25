@@ -7,7 +7,6 @@ interface WeatherAbilityConfig {
   label: string;
   weather: WeatherType;
   description: string;
-  turns?: number;
 }
 
 function weatherSwitchInAbility(config: WeatherAbilityConfig): AbilityDefinition {
@@ -16,7 +15,7 @@ function weatherSwitchInAbility(config: WeatherAbilityConfig): AbilityDefinition
     onSwitchIn: ({ pokemon, engine }) => {
       if (engine.weather === config.weather) return;
       engine.weather = config.weather;
-      engine.weatherTurnsLeft = config.turns ?? 5;
+      engine.weatherTurnsLeft = engine.weatherTurnsFor(pokemon, config.weather);
       engine.log.push(`${pokemon.name}の特性「${config.label}」により${config.description}`);
     },
   };

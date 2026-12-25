@@ -5,7 +5,7 @@ import { SeededRandom } from '../src/rng.js';
 import type { BattleAgent, BattleContext } from '../src/ai/battle-agent.js';
 
 // 眠りは交代しても消えない（本編仕様）。場を離れると消えるのは「ねむけ」の方。
-// ベンチにいる間は眠りターンも減らない。
+// 眠りは動こうとした回数で数えるので、交代したターンやベンチにいる間は減らない。
 
 const stats = { HP: 200, ATK: 100, DEF: 100, SPATK: 100, SPDEF: 100, SPEED: 100 };
 const mon = (n: string, m: ReturnType<typeof createMove>[]) =>
@@ -28,19 +28,18 @@ const moves = () => [
 ];
 
 describe('眠りと交代', () => {
-  test('交代しても眠りは消えず、ベンチでは眠りターンが減らない', async () => {
+  test('交代しても眠りは消えず、交代したターンやベンチでは残りの回数が減らない', async () => {
     const a1 = mon('a1', moves());
     const a2 = mon('a2', moves());
     const b1 = mon('b1', moves());
     const b2 = mon('b2', moves());
-    a1.applySleep(3);
+    a1.applySleep(2);
 
     await runBattle([a1, a2], [b1, b2], new Plan(['switch', 'back']), new Plan(['idle', 'idle']), {
       maxTurns: 2, rng: new SeededRandom(3),
     });
 
     expect(a1.status).toBe('sleep');
-    // 場に出ていた1ターン分だけ減る（3 → 2）。ベンチにいたターンは減らない。
     expect(a1.statusState).toMatchObject({ kind: 'sleep', turnsLeft: 2 });
   });
 

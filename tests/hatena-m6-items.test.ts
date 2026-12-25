@@ -88,7 +88,7 @@ describe('きれあじ', () => {
     const plain = damage(mon('攻撃側'), mon('相手'), slash());
     const sharp = damage(mon('アブソル', { ability: 'sharpness' }), mon('相手'), slash());
     expect(sharp / plain).toBeGreaterThan(1.4);
-    const claw = () => move('シャドークロー', 'ghost', 'physical');
+    const claw = () => move('シャドーパンチ', 'ghost', 'physical');
     const target = () => mon('相手', { types: ['psychic'] });
     expect(damage(mon('アブソル', { ability: 'sharpness' }), target(), claw())).toBe(damage(mon('攻撃側'), target(), claw()));
   });

@@ -179,7 +179,7 @@ describe('ミストフィールド', () => {
     engine.useMove(user, foe, mistyTerrain());
 
     // Act
-    for (let i = 0; i < 5; i++) engine.startTurn();
+    for (let i = 0; i < 5; i++) { engine.startTurn(); engine.endTurn([user], [foe]); }
 
     // Assert
     expect(engine.field.terrain).toBeNull();
