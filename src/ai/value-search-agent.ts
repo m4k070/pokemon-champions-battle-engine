@@ -9,6 +9,8 @@ import type { Belief } from './opponent-belief.js';
 import { HeuristicV1BattleAgent } from './baselines/heuristic-v1.js';
 import { SeededRandom } from '../rng.js';
 import { createMove } from '../move.js';
+import { isBeforeLock, refineBeforeLock } from './lock-rollout.js';
+import type { LockRolloutOptions } from './lock-rollout.js';
 
 // 学習した勝率予測 V(s) を使った1手先読み。
 //
@@ -65,6 +67,10 @@ export interface ValueSearchOptions {
   // 'oracle'（既定。これまでの評価条件）: 探索の複製が本番と同じ乱数を使い、相手の手は相手自身の視点（本当の技構成）から列挙する。
   // 'fair': 探索の複製だけ乱数を引き直し、相手の未公開の技・持ち物・特性は信念（候補セット）で埋める。人間との対戦用。
   fairness?: 'oracle' | 'fair';
+  // こだわり系の持ち物で技が固定される前の手番だけ、候補手を最後まで試し打ちして選び直す（lock-rollout.ts）。
+  // 既定は無し（省略時は乱数の引き方も含めてこれまでと同じ手を打つ）。相手の見せ合いの6体が要るので、対戦ごとに渡す。
+  // fairness が 'oracle' でも、試し打ちの相手は信念で埋める。
+  lockRollout?: LockRolloutOptions;
   // 局面の勝率関数（学習した V）。エンジンは学習済みの木を持たないので必須。
   // 木の JSON からは makeValueEvaluator で作る。
   evaluate: (context: BattleContext) => number;
@@ -110,6 +116,18 @@ export class ValueSearchBattleAgent implements BattleAgent {
       candidates.push({ action: { type: 'switch', pokemonIndex: target.index }, label: `交代:${target.pokemon.name}` });
     }
     if (candidates.length === 0) return this.opponentModel.selectAction(context);
+    const decision = await this.search(context, session, side, candidates);
+    if (this.options.lockRollout === undefined || !isBeforeLock(context)) return decision;
+    return refineBeforeLock(context, decision, candidates, this.options.lockRollout, this.rng, this.options.belief ?? session.beliefOf(side));
+  }
+
+  // 1手先読みで候補から選ぶ。V の差が trustMargin 未満なら下敷きの方策の手。
+  private async search(
+    context: BattleContext,
+    session: BattleSession,
+    side: 0 | 1,
+    candidates: { action: AgentAction; label: string }[],
+  ): Promise<AgentDecision> {
     if (this.fair) this.searchSeed = Math.floor(this.rng.next() * 4294967296);
 
     const limit = this.options.maxCandidates ?? 0;
