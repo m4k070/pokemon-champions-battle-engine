@@ -606,6 +606,12 @@ export const IRON_FIST: AbilityDefinition = {
   modifyMovePower: ({ move, value }) => (isPunchingMove(move) ? Math.floor(value * 1.2) : value),
 };
 
+// トランジスタ: でんき技の威力が1.3倍になる（レジエレキ。出典: gamewith.jp/pokemon-champions/591950）。
+export const TRANSISTOR: AbilityDefinition = {
+  name: 'transistor',
+  modifyMovePower: ({ move, value }) => (move.type === 'electric' ? Math.floor(value * 1.3) : value),
+};
+
 // Fire Mane: ほのお技の威力が1.5倍になる（メガカエンジシ。Champions/Z-A 独自で、日本語名は未確認）。
 export const FIRE_MANE: AbilityDefinition = {
   name: 'fire-mane',
@@ -680,6 +686,7 @@ export const META_ABILITIES: AbilityDefinition[] = [
   ROUGH_SKIN,
   SPEED_BOOST,
   TECHNICIAN,
+  TRANSISTOR,
   HUGE_POWER,
   STAMINA,
   THICK_FAT,

@@ -651,6 +651,16 @@ export class BattleEngine {
     return 120;
   }
 
+  // エレキボール: 自分の素早さが相手の何倍かで威力が変わる（本編仕様。4倍以上で150、相手より遅ければ40）。
+  powerFromSpeedRatio(userSpeed: number, targetSpeed: number): number {
+    const ratio = userSpeed / Math.max(1, targetSpeed);
+    if (ratio >= 4) return 150;
+    if (ratio >= 3) return 120;
+    if (ratio >= 2) return 80;
+    if (ratio >= 1) return 60;
+    return 40;
+  }
+
   // はたきおとすで落とせる持ち物か（メガストーンは落とせない）。
   hasRemovableItem(pokemon: Pokemon): boolean {
     return pokemon.item !== null && !isMegaStone(pokemon.item);
@@ -774,7 +784,13 @@ export class BattleEngine {
     attacker.wideOpen = false;
     // 溜めていた技を撃つターンか。溜めはここで消えるので、以降で動けなかったら技は不発に終わる（本編仕様）。
     const releasesCharge = attacker.chargingMoveName !== null && attacker.chargingMoveName === move.name;
+    const recharging = attacker.rechargingMoveName !== null;
     attacker.resetCharging();
+    // はかいこうせん等の反動。PP も眠りのターンも進まない。
+    if (recharging) {
+      this.log.push(`${attacker.name}は攻撃の反動で動けない`);
+      return { outcome: 'failed', reason: 'recharging' };
+    }
     // 溜め技のPPは溜めに入ったターンに消費済み。
     if (move.pp <= 0 && !releasesCharge) {
       this.log.push(`${attacker.name}は${move.name}を出そうとしたが、PPが残っていない！`);
@@ -1466,6 +1482,11 @@ export class BattleEngine {
       }
     }
 
+    // エレキボール: 相手より速いほど威力が上がる（本編仕様）。
+    if (isDamageMove(move) && move.speedRatioPower) {
+      power = this.powerFromSpeedRatio(this.calculateSpeed(attacker), this.calculateSpeed(defender));
+    }
+
     // だいちのはどう: フィールド下ではタイプが変わり威力2倍。使用者が接地している場合のみ。
     if (move.terrainPulse === true && this.field.terrain !== null && this.isGrounded(attacker)) {
       effectiveType = TERRAIN_PULSE_TYPE[this.field.terrain];
@@ -1797,6 +1818,18 @@ export class BattleEngine {
     if (move.leavesWideOpen && !attacker.isFainted) {
       attacker.wideOpen = true;
       this.log.push(`${attacker.name}は無防備になった`);
+    }
+
+    // はかいこうせん等: 当てたら、倒しきったときも次のターンは動けない。
+    if (move.rechargesAfter && !attacker.isFainted) {
+      attacker.rechargingMoveName = move.name;
+    }
+
+    // アイススピナー: フィールドを解除する。反動やさめはだで使用者が倒れたときは解除しない（本編仕様）。
+    if (move.clearsTerrain && !attacker.isFainted && this.field.terrain !== null) {
+      this.log.push('地形の効果が消えた');
+      this.field.terrain = null;
+      this.field.terrainTurnsLeft = 0;
     }
 
     // でんこうそうげき: 攻撃後に自分のタイプを失う（でんき・かくとうなら かくとう単タイプになる）。

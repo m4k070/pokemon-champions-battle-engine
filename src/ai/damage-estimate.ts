@@ -130,7 +130,7 @@ function cacheKey(attacker: Pokemon, defender: Pokemon, move: MoveData, environm
     pokemon.name, pokemon.types.join('/'), pokemon.ability, pokemon.item, pokemon.itemUsed, pokemon.status,
     Object.values(pokemon.stats).join(','), Object.values(pokemon.statStages).join(','),
     pokemon.currentHP, pokemon.maxHP, pokemon.substituteHP, pokemon.flashFireActive, pokemon.charged, pokemon.disguiseBroken, pokemon.weightKg, pokemon.form,
-    pokemon.chargingMoveName, pokemon.wideOpen,
+    pokemon.chargingMoveName, pokemon.rechargingMoveName, pokemon.wideOpen,
   ].join('|');
   return [side(attacker), side(defender), move.name, move.type, move.category, move.power, move.accuracy,
     environment.weather, environment.terrain, environment.reflect > 0, environment.lightScreen > 0, environment.auroraVeil > 0, environment.faintedAllies].join('#');

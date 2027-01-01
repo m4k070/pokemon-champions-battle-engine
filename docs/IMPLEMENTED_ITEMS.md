@@ -134,6 +134,17 @@
 | こんらん | 1〜4回の行動の間、1/3で自分を攻撃する（威力40・タイプなしの物理。急所・特性・持ち物・やけどは乗らない）。状態異常とは別枠。交代・ラムのみで治り、バトンタッチで引き継ぐ。みがわり・ミストフィールド（接地）はかかるのを防ぐ。ばけのかわは自傷も1回防ぐ | `Pokemon.confusionTurnsLeft` / `BattleEngine.hurtsItselfInConfusion` |
 | おきみやげ | 相手の攻撃・特攻を2段階下げ、使用者が倒れる。まもる・みがわりに防がれたとき・外れたときは倒れない。クリアボディ等で下がらなくても倒れる。マジックミラーで跳ね返らない | `userFaints: true` + `targetStatChange` |
 
+### シーズンM-9 の構築で要る効果（2027-01-01 追加）
+
+テスト: `tests/m9-team-effects.test.ts`。技の効果はどれも技データの指定で効くので、指定の無いカタログでは動きが変わらない。
+
+| 名前 | 効果 | 指定・実装 | 出典 |
+|------|------|------------|------|
+| トランジスタ | でんき技の威力1.3倍 | `TRANSISTOR`（以前は名前だけ登録） | [gamewith](https://gamewith.jp/pokemon-champions/591950) |
+| はかいこうせん | 当てた次のターンは反動で動けない（交代・メガシンカも不可）。外れたら反動なし | `rechargesAfter` / `Pokemon.rechargingMoveName` | [gamewith](https://gamewith.jp/pokemon-champions/591984)。交代できないこと・外れたときの扱いは本編の仕様 |
+| エレキボール | 素早さが相手の4倍以上で150、3倍120、2倍80、1倍60、遅ければ40 | `speedRatioPower` | 同上（威力40〜150）。段階の境目は本編の仕様 |
+| アイススピナー | 当てるとフィールドを解除する | `clearsTerrain` | [gamewith](https://gamewith.jp/pokemon-champions/554644) |
+
 ### 溜め技・無防備・こんらん・おきみやげ（2026-12-25 追加）
 
 テスト: `tests/used-move-effects.test.ts`。どれも技データの指定で効くので、指定の無いカタログでは動きが変わらない。

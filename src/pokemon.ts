@@ -88,6 +88,8 @@ export interface PokémonConstructorData {
   confusionTurnsLeft?: number | null;
   // 溜め技: 溜めている技の名前（null なら溜めていない）。
   chargingMoveName?: string | null;
+  // はかいこうせん等: 反動で動けないターンを残している技の名前（null なら無い）。
+  rechargingMoveName?: string | null;
   // きょけんとつげき: 無防備か（次に自分が行動するまで）。
   wideOpen?: boolean;
   // フォルムチェンジ（バトルスイッチ等）。現在のフォルム名と、フォルム別種族値。
@@ -163,6 +165,8 @@ export class Pokemon {
   // 溜め技（エレクトロビーム等）: 溜めている技の名前。次のターンはこの技しか出せず、交代もできない。
   // 動けなかった・場を離れたときは溜めが失われる。
   chargingMoveName: string | null;
+  // はかいこうせん等: 当てた技の名前。次のターンは反動で動けず、別の技も交代も選べない。
+  rechargingMoveName: string | null;
   // きょけんとつげき: 無防備か。次に自分が行動するまで、相手の技が必中になりダメージが2倍になる。交代で解除。
   wideOpen: boolean;
   // フォルムチェンジ（バトルスイッチ等）。現在のフォルム名。formStats 未指定なら 'normal'。
@@ -206,6 +210,7 @@ export class Pokemon {
     this.encoredUntilTurn = data.encoredUntilTurn ?? null;
     this.confusionTurnsLeft = data.confusionTurnsLeft ?? null;
     this.chargingMoveName = data.chargingMoveName ?? null;
+    this.rechargingMoveName = data.rechargingMoveName ?? null;
     this.wideOpen = data.wideOpen ?? false;
     this.form = data.form ?? 'normal';
     this.formStats = data.formStats ?? null;
@@ -441,14 +446,17 @@ export class Pokemon {
 
   // 溜め技: 溜めている技のインデックス。溜めていなければ null。
   // 名前で引くのは、先読みが相手の技構成を候補セットに差し替えることがあるため（その技が無ければ溜めていない扱い）。
+  // 反動で動けないターン（はかいこうせん）も同じ扱いで、その技を選ぶしかない（選んでも動けない）。
   get chargingMoveIndex(): number | null {
-    if (this.chargingMoveName === null) return null;
-    const index = this.moves.findIndex((move) => move.name === this.chargingMoveName);
+    const name = this.chargingMoveName ?? this.rechargingMoveName;
+    if (name === null) return null;
+    const index = this.moves.findIndex((move) => move.name === name);
     return index < 0 ? null : index;
   }
 
   resetCharging(): void {
     this.chargingMoveName = null;
+    this.rechargingMoveName = null;
   }
 
   // ちょうはつ: 変化技を使えない状態。交代で解除。

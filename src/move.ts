@@ -128,6 +128,9 @@ abstract class DamageMoveBase implements Omit<DamageMoveData, 'category'> {
   chargesFirst: boolean;
   chargeSkipWeather: WeatherType | null;
   leavesWideOpen: boolean;
+  rechargesAfter: boolean;
+  speedRatioPower: boolean;
+  clearsTerrain: boolean;
   userFaints: boolean;
   reflectsSpecialDamage: boolean;
   doublesIfHitFirst: boolean;
@@ -196,6 +199,9 @@ abstract class DamageMoveBase implements Omit<DamageMoveData, 'category'> {
     this.chargesFirst = data.chargesFirst ?? false;
     this.chargeSkipWeather = data.chargeSkipWeather ?? null;
     this.leavesWideOpen = data.leavesWideOpen ?? false;
+    this.rechargesAfter = data.rechargesAfter ?? false;
+    this.speedRatioPower = data.speedRatioPower ?? false;
+    this.clearsTerrain = data.clearsTerrain ?? false;
     this.userFaints = data.userFaints ?? false;
     this.reflectsSpecialDamage = data.reflectsSpecialDamage ?? false;
     this.doublesIfHitFirst = data.doublesIfHitFirst ?? false;
