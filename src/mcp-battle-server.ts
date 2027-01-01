@@ -117,6 +117,9 @@ const MoveInputSchema = z.object({
   chargesFirst: z.boolean().optional(),
   chargeSkipWeather: z.enum(['sand', 'rain', 'sun', 'snow']).nullable().optional(),
   leavesWideOpen: z.boolean().optional(),
+  rechargesAfter: z.boolean().optional(),
+  speedRatioPower: z.boolean().optional(),
+  clearsTerrain: z.boolean().optional(),
   userFaints: z.boolean().optional(),
 }).refine(
   (data) => {
@@ -209,6 +212,9 @@ function toMoveInput(spec: z.infer<typeof MoveInputSchema>): MoveInput {
     chargesFirst: spec.chargesFirst,
     chargeSkipWeather: spec.chargeSkipWeather,
     leavesWideOpen: spec.leavesWideOpen,
+    rechargesAfter: spec.rechargesAfter,
+    speedRatioPower: spec.speedRatioPower,
+    clearsTerrain: spec.clearsTerrain,
   };
 }
 
@@ -261,6 +267,7 @@ function pokemonView(pokemon: Pokemon, opponentTypes?: TypeName[]) {
     isConfused: pokemon.isConfused,
     chargingMove: pokemon.chargingMoveName,
     wideOpen: pokemon.wideOpen,
+    rechargingMove: pokemon.rechargingMoveName,
     lockedMove: pokemon.lockedMove,
     isFainted: pokemon.isFainted,
     currentHP: pokemon.currentHP,
@@ -308,6 +315,7 @@ function visiblePokemonView(pokemon: Pokemon, isOwn: boolean, isActive: boolean,
       isConfused: pokemon.isConfused,
       chargingMove: pokemon.chargingMoveName,
       wideOpen: pokemon.wideOpen,
+      rechargingMove: pokemon.rechargingMoveName,
       statStages: { ...pokemon.statStages },
     };
   }

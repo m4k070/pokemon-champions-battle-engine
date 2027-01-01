@@ -7,6 +7,7 @@ export type MoveFailureReason =
   | 'frozen'             // こおりで動けない
   | 'paralyzed'          // まひで動けない
   | 'flinched'           // ひるんで動けない
+  | 'recharging'         // はかいこうせん等の反動で動けない
   | 'confused'           // こんらんで自分を攻撃した
   | 'taunted'            // ちょうはつで攻撃技を出せない
   | 'encored'            // アンコールで直前の技以外を出せない

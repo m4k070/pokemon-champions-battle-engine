@@ -138,6 +138,12 @@ export interface DamageOnlyEffects {
   chargeSkipWeather?: WeatherType | null;
   // きょけんとつげき: 当てた後、次に自分が行動するまで無防備になる（相手の技が必中・ダメージ2倍）。
   leavesWideOpen?: boolean;
+  // はかいこうせん等: 当てたら、次のターンは反動で動けない（交代もできない）。
+  rechargesAfter?: boolean;
+  // エレキボール: 自分と相手の素早さの比で威力が決まる（本編仕様）。
+  speedRatioPower?: boolean;
+  // アイススピナー: 当てたとき、フィールドを解除する。
+  clearsTerrain?: boolean;
   // ミラーコート: そのターンに受けた特殊技のダメージの2倍を返す（本編仕様）。
   reflectsSpecialDamage?: boolean;
   // ゆきなだれ: そのターン先に相手から攻撃を受けていれば威力2倍（本編仕様）。

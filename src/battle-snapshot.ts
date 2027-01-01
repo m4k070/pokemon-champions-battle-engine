@@ -63,6 +63,7 @@ export interface PokemonSnapshot {
   // こんらん・溜め技・無防備。無い古いスナップショットは「なし」として復元する。
   confusionTurnsLeft?: number | null;
   chargingMoveName?: string | null;
+  rechargingMoveName?: string | null;
   wideOpen?: boolean;
 }
 
@@ -226,6 +227,7 @@ export function snapshotPokemon(pokemon: Pokemon): PokemonSnapshot {
     hasAppeared: pokemon.hasAppeared,
     confusionTurnsLeft: pokemon.confusionTurnsLeft,
     chargingMoveName: pokemon.chargingMoveName,
+    rechargingMoveName: pokemon.rechargingMoveName,
     wideOpen: pokemon.wideOpen,
   };
 }
@@ -275,6 +277,7 @@ export function restorePokemon(snapshot: PokemonSnapshot): Pokemon {
     hasAppeared: snapshot.hasAppeared ?? false,
     confusionTurnsLeft: snapshot.confusionTurnsLeft ?? null,
     chargingMoveName: snapshot.chargingMoveName ?? null,
+    rechargingMoveName: snapshot.rechargingMoveName ?? null,
     wideOpen: snapshot.wideOpen ?? false,
   });
 }
